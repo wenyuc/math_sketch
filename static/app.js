@@ -16,6 +16,7 @@ const curveLengthLabel = document.getElementById("curve-length-label");
 const textInput = document.getElementById("text-content");
 const textSizeInput = document.getElementById("text-size");
 const textSizeValue = document.getElementById("text-size-value");
+const vertexLabelButton = document.getElementById("vertex-label-toggle");
 
 const shapes = {
   point: {
@@ -116,6 +117,21 @@ const shapes = {
   },
 };
 
+const vertexPositions = {
+  scalene: [[-22, -78], [-90, 72], [92, 72]],
+  isosceles: [[0, -78], [-88, 72], [88, 72]],
+  equilateral: [[0, -100], [-87, 50], [87, 50]],
+  rightTriangle: [[-85, -75], [-85, 75], [90, 75]],
+  rightIsosceles: [[-75, -75], [-75, 75], [75, 75]],
+  obtuseTriangle: [[0, -25], [-110, 45], [110, 45]],
+  rectangle: [[-100, -65], [-100, 65], [100, 65], [100, -65]],
+  tallRectangle: [[-55, -90], [-55, 90], [55, 90], [55, -90]],
+  square: [[-75, -75], [-75, 75], [75, 75], [75, -75]],
+  rightTrapezoid: [[-85, -70], [-85, 70], [85, 70], [40, -70]],
+  isoscelesTrapezoid: [[-52, -70], [-90, 70], [90, 70], [52, -70]],
+  quadrilateral: [[-90, -48], [-40, 78], [93, 48], [32, -78]],
+};
+
 const coordinateAxesMarkup = '<g class="geometry-part axis-draggable" data-axis="x" data-offset="0"><path class="axis-hit" d="M-145 0H145"/><path class="axis shape-no-fill" d="M-145 0H145m-8-6 8 6-8 6"/><path class="mark shape-no-fill" d="M-120-5v10m40-10v10m40-10v10m80-10v10m40-10v10"/><text class="axis-label" x="150" y="4">x</text></g><g class="geometry-part axis-draggable" data-axis="y" data-offset="0"><path class="axis-hit" d="M0 125V-125"/><path class="axis shape-no-fill" d="M0 125V-125m-6 8 6-8 6 8"/><path class="mark shape-no-fill" d="M-5-85h10m-10 40h10m-10 80h10m-10 40h10m-10 40h10"/><text class="axis-label" x="5" y="-130">y</text></g>';
 
 let selected = null;
@@ -204,7 +220,7 @@ function updateStatus() {
           : null;
     const hint = partName
       ? `${partName}已选中，拖动移动`
-      : selected.dataset.type === "text"
+      : selected.dataset.type === "text" || selected.dataset.type === "vertexLabel"
         ? "拖动移动，可在上方编辑文字和字号"
         : selected.dataset.type === "coordinates"
           ? "拖动图形移动，拖动坐标轴调整位置"
@@ -227,12 +243,245 @@ function selectShape(element, part = null) {
   if (selected) selected.classList.add("is-selected");
   if (selected) selected.classList.toggle("has-part-selection", Boolean(selectedPart));
   if (selectedPart) selectedPart.classList.add("is-part-selected");
-  if (selected?.dataset.type === "text") {
+  if (selected?.dataset.type === "text" || selected?.dataset.type === "vertexLabel") {
     textInput.value = selected.querySelector("text").textContent;
     textSizeInput.value = selected.dataset.fontSize;
     textSizeValue.value = selected.dataset.fontSize;
+  } else if (selected) {
+    const vertexLabel = getAnnotationsFor(selected).find((annotation) => annotation.dataset.type === "vertexLabel");
+    if (vertexLabel) {
+      textSizeInput.value = vertexLabel.dataset.fontSize;
+      textSizeValue.value = vertexLabel.dataset.fontSize;
+    }
   }
+  updateVertexLabelButton();
   updateCurveControls();
+  updateStatus();
+}
+
+function updateVertexLabelButton() {
+  const supportsVertices = Boolean(selected
+    && (selected.dataset.type === "circle" || vertexPositions[selected.dataset.type]));
+  const supportsIntersections = Boolean(selected && (
+    selected.dataset.type === "coordinates"
+    || selected.dataset.type === "segment"
+    || selected.dataset.type === "dashSegment"
+    || selected.dataset.withAxes === "true"
+  ));
+  const supportsAnnotations = supportsVertices || supportsIntersections;
+  if (!supportsAnnotations) {
+    vertexLabelButton.disabled = true;
+    vertexLabelButton.textContent = "标注顶点";
+    vertexLabelButton.setAttribute("aria-pressed", "false");
+    return;
+  }
+  const hasAnnotations = supportsAnnotations && getAnnotationsFor(selected).length > 0;
+  vertexLabelButton.disabled = false;
+  vertexLabelButton.textContent = hasAnnotations
+    ? "取消标注"
+    : supportsVertices && supportsIntersections
+      ? "标注顶点/交点"
+      : supportsVertices
+        ? "标注顶点"
+        : "标记交点";
+  vertexLabelButton.setAttribute("aria-pressed", String(Boolean(hasAnnotations)));
+}
+
+function getAnnotationsFor(shape) {
+  return Array.from(layer.querySelectorAll(".geometry[data-annotation-for]"))
+    .filter((annotation) => annotation.dataset.annotationFor === shape.dataset.id);
+}
+
+function pointToCanvas(element, x, y) {
+  const point = canvas.createSVGPoint();
+  point.x = x;
+  point.y = y;
+  return point
+    .matrixTransform(element.getScreenCTM())
+    .matrixTransform(canvas.getScreenCTM().inverse());
+}
+
+function addAnnotation(shape, name, x, y, content = "") {
+  const annotation = createGeometryElement(
+    "vertexLabel",
+    name,
+    '<text class="vertex-label" text-anchor="middle" dominant-baseline="middle"></text>',
+    x,
+    y,
+  );
+  annotation.dataset.annotationFor = shape.dataset.id;
+  annotation.dataset.fontSize = textSizeInput.value;
+  annotation.style.fontSize = `${textSizeInput.value}px`;
+  annotation.querySelector("text").textContent = content;
+  layer.append(annotation);
+  return annotation;
+}
+
+function segmentEndpoints(element) {
+  const path = element.querySelector("path");
+  const values = path?.getAttribute("d").match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+  if (!values || values.length < 4) return null;
+  return [
+    pointToCanvas(element, values[0], values[1]),
+    pointToCanvas(element, values[2], values[3]),
+  ];
+}
+
+function segmentIntersection(first, second) {
+  const [a, b] = first;
+  const [c, d] = second;
+  const ab = { x: b.x - a.x, y: b.y - a.y };
+  const cd = { x: d.x - c.x, y: d.y - c.y };
+  const cross = (left, right) => (left.x * right.y) - (left.y * right.x);
+  const denominator = cross(ab, cd);
+  if (Math.abs(denominator) < 1e-8) return null;
+  const ac = { x: c.x - a.x, y: c.y - a.y };
+  const firstRatio = cross(ac, cd) / denominator;
+  const secondRatio = cross(ac, ab) / denominator;
+  if (firstRatio < 0 || firstRatio > 1 || secondRatio < 0 || secondRatio > 1) return null;
+  return {
+    x: a.x + (firstRatio * ab.x),
+    y: a.y + (firstRatio * ab.y),
+  };
+}
+
+function polygonCanvasPoints(shape) {
+  const vertices = vertexPositions[shape.dataset.type];
+  if (!vertices) return null;
+  const target = shape.querySelector(".graph-part") || shape;
+  return vertices.map(([x, y]) => pointToCanvas(target, x, y));
+}
+
+function canvasSegments() {
+  return Array.from(layer.querySelectorAll('.geometry[data-type="segment"], .geometry[data-type="dashSegment"]'))
+    .map((element) => ({ element, points: segmentEndpoints(element) }))
+    .filter(({ points }) => points);
+}
+
+function isPointOnSegment(point, [first, second]) {
+  const vector = { x: second.x - first.x, y: second.y - first.y };
+  const offset = { x: point.x - first.x, y: point.y - first.y };
+  const lengthSquared = (vector.x ** 2) + (vector.y ** 2);
+  if (lengthSquared === 0) return Math.hypot(offset.x, offset.y) < 0.5;
+  const ratio = ((offset.x * vector.x) + (offset.y * vector.y)) / lengthSquared;
+  const distance = Math.abs((vector.x * offset.y) - (vector.y * offset.x)) / Math.sqrt(lengthSquared);
+  return distance < 0.5 && ratio >= 0 && ratio <= 1;
+}
+
+function isPointInPolygon(point, vertices) {
+  let inside = false;
+  for (let index = 0, previous = vertices.length - 1; index < vertices.length; previous = index, index += 1) {
+    const edge = [vertices[previous], vertices[index]];
+    if (isPointOnSegment(point, edge)) return true;
+    const [first, second] = edge;
+    if ((first.y > point.y) !== (second.y > point.y)) {
+      const crossingX = ((second.x - first.x) * (point.y - first.y)) / (second.y - first.y) + first.x;
+      if (point.x < crossingX) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function collectIntersections(shape) {
+  const intersections = [];
+  const excludedVertices = [];
+  const addPoint = (point) => {
+    if (!point || excludedVertices.some((vertex) => Math.hypot(vertex.x - point.x, vertex.y - point.y) < 1)) return;
+    if (!intersections.some((existing) => Math.hypot(existing.x - point.x, existing.y - point.y) < 1)) {
+      intersections.push(point);
+    }
+  };
+  const vertices = polygonCanvasPoints(shape);
+  if (vertices) {
+    excludedVertices.push(...vertices);
+    const edges = vertices.map((vertex, index) => [vertex, vertices[(index + 1) % vertices.length]]);
+    const lines = canvasSegments();
+    lines.forEach(({ points }) => {
+      edges.forEach((edge) => addPoint(segmentIntersection(points, edge)));
+    });
+    for (let first = 0; first < lines.length; first += 1) {
+      for (let second = first + 1; second < lines.length; second += 1) {
+        const intersection = segmentIntersection(lines[first].points, lines[second].points);
+        if (intersection && isPointInPolygon(intersection, vertices)) addPoint(intersection);
+      }
+    }
+  } else if (shape.dataset.type === "segment" || shape.dataset.type === "dashSegment") {
+    const selectedSegment = segmentEndpoints(shape);
+    if (!selectedSegment) return intersections;
+    const polygons = Array.from(layer.querySelectorAll(".geometry"))
+      .map((polygon) => ({ polygon, vertices: polygonCanvasPoints(polygon) }))
+      .filter(({ vertices }) => vertices);
+    polygons.forEach(({ vertices }) => excludedVertices.push(...vertices));
+    canvasSegments().forEach(({ element, points }) => {
+      if (element !== shape) addPoint(segmentIntersection(selectedSegment, points));
+    });
+    polygons.forEach(({ vertices: polygonVertices }) => {
+      polygonVertices.forEach((vertex, index) => {
+        const edge = [vertex, polygonVertices[(index + 1) % polygonVertices.length]];
+        addPoint(segmentIntersection(selectedSegment, edge));
+      });
+    });
+  }
+  return intersections;
+}
+
+function axisIntersectionPoint(shape) {
+  let axisX = 0;
+  let axisY = 0;
+  if (shape.dataset.type === "coordinates") {
+    axisX = Number(shape.dataset.axisX || 0);
+    axisY = Number(shape.dataset.axisY || 0);
+  } else {
+    axisX = Number(shape.querySelector('[data-axis="y"]')?.dataset.offset || 0);
+    axisY = Number(shape.querySelector('[data-axis="x"]')?.dataset.offset || 0);
+  }
+  return pointToCanvas(shape, axisX, axisY);
+}
+
+function toggleVertexLabels() {
+  if (!selected) return;
+  const shape = selected;
+  const existingAnnotations = getAnnotationsFor(shape);
+  if (existingAnnotations.length > 0) {
+    existingAnnotations.forEach((annotation) => annotation.remove());
+    updateVertexLabelButton();
+    return;
+  }
+
+  const vertices = vertexPositions[shape.dataset.type];
+  if (shape.dataset.type === "circle") {
+    const target = shape.querySelector(".graph-part") || shape;
+    const center = pointToCanvas(target, 0, 0);
+    addAnnotation(shape, "顶点 O", center.x, center.y, "O");
+  } else if (vertices) {
+    const target = shape.querySelector(".graph-part") || shape;
+    const center = vertices.reduce(
+      (sum, [x, y]) => [sum[0] + x / vertices.length, sum[1] + y / vertices.length],
+      [0, 0],
+    );
+    vertices.forEach(([x, y], index) => {
+      const length = Math.hypot(x - center[0], y - center[1]) || 1;
+      const labelX = x + ((x - center[0]) / length) * 16;
+      const labelY = y + ((y - center[1]) / length) * 16;
+      const labelPoint = pointToCanvas(target, labelX, labelY);
+      const name = String.fromCharCode(65 + index);
+      addAnnotation(shape, `顶点 ${name}`, labelPoint.x, labelPoint.y, name);
+    });
+  }
+
+  const intersections = collectIntersections(shape);
+  if (shape.dataset.withAxes === "true" || shape.dataset.type === "coordinates") {
+    intersections.push(axisIntersectionPoint(shape));
+  }
+  const polygonVertices = polygonCanvasPoints(shape) || [];
+  let intersectionLabelCode = 65 + Math.max(vertices?.length || 0, shape.dataset.type === "circle" ? 1 : 0);
+  intersections.forEach((point, index) => {
+    if (polygonVertices.some((vertex) => Math.hypot(vertex.x - point.x, vertex.y - point.y) < 1)) return;
+    if (intersections.slice(0, index).some((existing) => Math.hypot(existing.x - point.x, existing.y - point.y) < 1)) return;
+    const name = String.fromCharCode(intersectionLabelCode++);
+    addAnnotation(shape, `交点 ${name}`, point.x + 14, point.y - 14, name);
+  });
+  updateVertexLabelButton();
   updateStatus();
 }
 
@@ -242,7 +491,7 @@ function geometryMarkup(markup, withAxes) {
     : markup;
 }
 
-function createGeometry(type, name, markup, x, y, withAxes = false) {
+function createGeometryElement(type, name, markup, x, y, withAxes = false) {
   const opening = isHyperbola(type) ? 45 : 100;
   const length = 100;
   if (isParabola(type) || isHyperbola(type)) markup = curveMarkup(type, opening, length);
@@ -263,6 +512,11 @@ function createGeometry(type, name, markup, x, y, withAxes = false) {
   group.style.setProperty("--line-width", String(currentLineWidth));
   group.setAttribute("transform", `translate(${x} ${y})`);
   group.innerHTML = markup;
+  return group;
+}
+
+function createGeometry(type, name, markup, x, y, withAxes = false) {
+  const group = createGeometryElement(type, name, markup, x, y, withAxes);
   layer.append(group);
   selectShape(group);
   return group;
@@ -305,12 +559,20 @@ function addText() {
   textInput.value = content;
 }
 
-function updateSelectedText() {
+function updateSelectedFontSize() {
   textSizeValue.value = textSizeInput.value;
-  if (!selected || selected.dataset.type !== "text") return;
-  selected.querySelector("text").textContent = textInput.value;
-  selected.dataset.fontSize = textSizeInput.value;
-  selected.style.fontSize = `${textSizeInput.value}px`;
+  if (!selected) return;
+  if (selected.dataset.type === "text" || selected.dataset.type === "vertexLabel") {
+    selected.dataset.fontSize = textSizeInput.value;
+    selected.style.fontSize = `${textSizeInput.value}px`;
+    return;
+  }
+  getAnnotationsFor(selected)
+    .filter((annotation) => annotation.dataset.type === "vertexLabel")
+    .forEach((label) => {
+      label.dataset.fontSize = textSizeInput.value;
+      label.style.fontSize = `${textSizeInput.value}px`;
+    });
 }
 
 function setScale(element, scale) {
@@ -608,6 +870,7 @@ document.getElementById("delete-shape").addEventListener("click", () => {
   selected.remove();
   selectShape(null);
 });
+vertexLabelButton.addEventListener("click", toggleVertexLabels);
 document.getElementById("clear-canvas").addEventListener("click", () => {
   cancelLineTool();
   layer.replaceChildren();
@@ -615,11 +878,11 @@ document.getElementById("clear-canvas").addEventListener("click", () => {
 });
 document.getElementById("add-text").addEventListener("click", addText);
 textInput.addEventListener("input", () => {
-  if (selected?.dataset.type === "text") {
+  if (selected?.dataset.type === "text" || selected?.dataset.type === "vertexLabel") {
     selected.querySelector("text").textContent = textInput.value;
   }
 });
-textSizeInput.addEventListener("input", updateSelectedText);
+textSizeInput.addEventListener("input", updateSelectedFontSize);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     cancelLineTool();
