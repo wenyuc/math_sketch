@@ -143,6 +143,8 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); letter-spacing: -1.2px; font-
 .angle-bisector-preview .angle-vertex-target { fill: #fff; stroke: #4778e8; stroke-width: 2; }
 .angle-bisector-preview .angle-vertex-target.is-hovered { fill: #4778e8; }
 .angle-bisector-preview .angle-bisector-line { fill: none; stroke: #4778e8; stroke-width: 2; stroke-dasharray: 7 6; }
+.triangle-vertex-handles { pointer-events: none; }
+.triangle-vertex-handles circle { fill: #fff; stroke: #4778e8; stroke-width: 2; }
 #drawing-canvas.angle-bisector-mode { cursor: crosshair; }
 .empty-state { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; pointer-events: none; }
 .empty-state.hidden { display: none; }

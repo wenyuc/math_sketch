@@ -134,6 +134,11 @@ const vertexPositions = {
   quadrilateral: [[-90, -48], [-40, 78], [93, 48], [32, -78]],
 };
 
+const draggableTriangleVertexOrder = {
+  scalene: [1, 0, 2],
+  obtuseTriangle: [1, 2, 0],
+};
+
 const coordinateAxesMarkup = '<g class="geometry-part axis-draggable" data-axis="x" data-offset="0"><path class="axis-hit" d="M-145 0H145"/><path class="axis shape-no-fill" d="M-145 0H145m-8-6 8 6-8 6"/><path class="mark shape-no-fill" d="M-120-5v10m40-10v10m40-10v10m80-10v10m40-10v10"/><text class="axis-label" x="150" y="4">x</text></g><g class="geometry-part axis-draggable" data-axis="y" data-offset="0"><path class="axis-hit" d="M0 125V-125"/><path class="axis shape-no-fill" d="M0 125V-125m-6 8 6-8 6 8"/><path class="mark shape-no-fill" d="M-5-85h10m-10 40h10m-10 80h10m-10 40h10m-10 40h10"/><text class="axis-label" x="5" y="-130">y</text></g>';
 
 let selected = null;
@@ -229,6 +234,8 @@ function updateStatus() {
         ? "拖动移动，可在上方编辑文字和字号"
         : selected.dataset.type === "coordinates"
           ? "拖动图形移动，拖动坐标轴调整位置"
+          : draggableTriangleVertexOrder[selected.dataset.type]
+            ? "拖动空心顶点调整形状，拖动其他位置移动"
           : "拖动移动，滚轮缩放";
     selectionStatus.textContent = `已选中：${selected.dataset.name} · ${hint}`;
   } else {
@@ -248,6 +255,7 @@ function selectShape(element, part = null) {
   if (selected) selected.classList.add("is-selected");
   if (selected) selected.classList.toggle("has-part-selection", Boolean(selectedPart));
   if (selectedPart) selectedPart.classList.add("is-part-selected");
+  updateDraggableTriangleVertexHandles();
   if (selected?.dataset.type === "text" || selected?.dataset.type === "vertexLabel") {
     textInput.value = selected.querySelector("text").textContent;
     textSizeInput.value = selected.dataset.fontSize;
@@ -378,10 +386,33 @@ function segmentIntersection(first, second) {
 }
 
 function polygonCanvasPoints(shape) {
-  const vertices = vertexPositions[shape.dataset.type];
+  const vertices = getVertexPositions(shape);
   if (!vertices) return null;
   const target = shape.querySelector(".graph-part") || shape;
   return vertices.map(([x, y]) => pointToCanvas(target, x, y));
+}
+
+function getVertexPositions(shape) {
+  if (!shape) return null;
+  return shape.dataset.vertices
+    ? JSON.parse(shape.dataset.vertices)
+    : vertexPositions[shape.dataset.type] || null;
+}
+
+function updateDraggableTriangle(shape, vertices) {
+  const vertexOrder = draggableTriangleVertexOrder[shape.dataset.type];
+  if (!vertexOrder) return;
+  const primitive = shape.querySelector("polygon, path");
+  if (!primitive) return;
+  const orderedVertices = vertexOrder.map((index) => vertices[index]);
+  if (primitive.tagName.toLowerCase() === "polygon") {
+    primitive.setAttribute("points", orderedVertices.map(([x, y]) => `${x},${y}`).join(" "));
+  } else {
+    const [first, ...remaining] = orderedVertices;
+    const path = `M${first[0]} ${first[1]}${remaining.map(([x, y]) => `L${x} ${y}`).join("")}Z`;
+    primitive.setAttribute("d", path);
+  }
+  shape.dataset.vertices = JSON.stringify(vertices);
 }
 
 function shapeEdgeMidpoints(shape) {
@@ -453,14 +484,14 @@ function angleBisectorEndpoint(vertices, vertexIndex) {
   return endpoint;
 }
 
-function angleVertexHitRadius() {
+function vertexHitRadius() {
   const transform = canvas.getScreenCTM();
   const scale = Math.hypot(transform.a, transform.b);
   return scale > 0 ? 18 / scale : 18;
 }
 
-function nearestAngleVertex(point, vertices) {
-  const hitRadius = angleVertexHitRadius();
+function nearestPolygonVertex(point, vertices) {
+  const hitRadius = vertexHitRadius();
   let closestIndex = -1;
   let closestDistance = hitRadius;
   vertices.forEach((vertex, index) => {
@@ -473,16 +504,35 @@ function nearestAngleVertex(point, vertices) {
   return closestIndex;
 }
 
+function updateDraggableTriangleVertexHandles() {
+  previewLayer.replaceChildren();
+  if (!selected || !draggableTriangleVertexOrder[selected.dataset.type] || angleBisectorTarget || lineToolActive) return;
+  const vertices = polygonCanvasPoints(selected);
+  if (!vertices) return;
+
+  const handles = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  handles.setAttribute("class", "triangle-vertex-handles");
+  const radius = vertexHitRadius() * 0.38;
+  vertices.forEach((vertex) => {
+    const handle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    handle.setAttribute("cx", String(vertex.x));
+    handle.setAttribute("cy", String(vertex.y));
+    handle.setAttribute("r", String(radius));
+    handles.append(handle);
+  });
+  previewLayer.append(handles);
+}
+
 function updateAngleBisectorPreview(point = null) {
   if (!angleBisectorTarget) return;
   const vertices = polygonCanvasPoints(angleBisectorTarget);
   if (!vertices) return;
   previewLayer.replaceChildren();
 
-  const hoveredIndex = point ? nearestAngleVertex(point, vertices) : -1;
+  const hoveredIndex = point ? nearestPolygonVertex(point, vertices) : -1;
   const preview = document.createElementNS("http://www.w3.org/2000/svg", "g");
   preview.setAttribute("class", "line-preview angle-bisector-preview");
-  const markerRadius = angleVertexHitRadius() * 0.45;
+  const markerRadius = vertexHitRadius() * 0.45;
   vertices.forEach((vertex, index) => {
     const marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     marker.setAttribute("class", index === hoveredIndex ? "angle-vertex-target is-hovered" : "angle-vertex-target");
@@ -513,6 +563,7 @@ function cancelAngleBisectorTool() {
   angleBisectorButton.classList.remove("tool-active");
   canvas.classList.remove("angle-bisector-mode");
   previewLayer.replaceChildren();
+  updateDraggableTriangleVertexHandles();
   updateAngleBisectorButton();
   updateStatus();
 }
@@ -655,7 +706,7 @@ function toggleVertexLabels() {
     return;
   }
 
-  const vertices = vertexPositions[shape.dataset.type];
+  const vertices = getVertexPositions(shape);
   if (shape.dataset.type === "circle") {
     const target = shape.querySelector(".graph-part") || shape;
     const center = pointToCanvas(target, 0, 0);
@@ -708,6 +759,7 @@ function createGeometryElement(type, name, markup, x, y, withAxes = false) {
   group.dataset.id = String(nextId++);
   group.dataset.name = name;
   group.dataset.type = type;
+  if (draggableTriangleVertexOrder[type]) group.dataset.vertices = JSON.stringify(vertexPositions[type]);
   group.dataset.x = String(x);
   group.dataset.y = String(y);
   group.dataset.scale = "1";
@@ -786,6 +838,9 @@ function setScale(element, scale) {
   const clampedScale = Math.min(3, Math.max(0.35, scale));
   element.dataset.scale = String(clampedScale);
   element.setAttribute("transform", `translate(${element.dataset.x} ${element.dataset.y}) scale(${clampedScale})`);
+  if (selected === element && draggableTriangleVertexOrder[element.dataset.type]) {
+    updateDraggableTriangleVertexHandles();
+  }
 }
 
 function pointInCanvas(event) {
@@ -945,7 +1000,7 @@ canvas.addEventListener("pointerdown", (event) => {
   if (angleBisectorTarget) {
     const target = angleBisectorTarget;
     const vertices = polygonCanvasPoints(target);
-    const vertexIndex = vertices ? nearestAngleVertex(point, vertices) : -1;
+    const vertexIndex = vertices ? nearestPolygonVertex(point, vertices) : -1;
     if (vertexIndex < 0) {
       selectionStatus.textContent = "请点击高亮的顶点，按 Esc 取消";
       event.preventDefault();
@@ -994,7 +1049,25 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   selectShape(target, partTarget || axisTarget);
-  if (axisTarget) {
+  if (draggableTriangleVertexOrder[target.dataset.type]) {
+    const vertices = polygonCanvasPoints(target);
+    const vertexIndex = vertices ? nearestPolygonVertex(point, vertices) : -1;
+    if (vertexIndex >= 0) {
+      const localPoint = pointInShape(target, point);
+      dragging = {
+        element: target,
+        vertexIndex,
+        dx: localPoint.x - getVertexPositions(target)[vertexIndex][0],
+        dy: localPoint.y - getVertexPositions(target)[vertexIndex][1],
+      };
+    } else {
+      dragging = {
+        element: target,
+        dx: point.x - Number(target.dataset.x),
+        dy: point.y - Number(target.dataset.y),
+      };
+    }
+  } else if (axisTarget) {
     const axis = axisTarget.dataset.axis;
     const localPoint = pointInShape(target, point);
     dragging = {
@@ -1031,6 +1104,18 @@ canvas.addEventListener("pointermove", (event) => {
   }
   if (lineToolActive && lineFirstPoint) updateLinePreview(point);
   if (!dragging) return;
+
+  if (Number.isInteger(dragging.vertexIndex)) {
+    const localPoint = pointInShape(dragging.element, point);
+    const vertices = getVertexPositions(dragging.element);
+    vertices[dragging.vertexIndex] = [
+      localPoint.x - dragging.dx,
+      localPoint.y - dragging.dy,
+    ];
+    updateDraggableTriangle(dragging.element, vertices);
+    updateDraggableTriangleVertexHandles();
+    return;
+  }
 
   if (dragging.axis) {
     const localPoint = pointInShape(dragging.element, point);
