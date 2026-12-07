@@ -33,7 +33,7 @@ const shapes = {
   },
   isosceles: {
     name: "等腰三角形",
-    markup: '<polygon class="shape-fill" points="-88,72 0,-78 88,72"/>',
+    markup: '<polygon class="shape-fill" points="-78,72 0,-90 78,72"/>',
   },
   equilateral: {
     name: "等边三角形",
@@ -119,7 +119,7 @@ const shapes = {
 
 const vertexPositions = {
   scalene: [[-22, -78], [-90, 72], [92, 72]],
-  isosceles: [[0, -78], [-88, 72], [88, 72]],
+  isosceles: [[0, -90], [-78, 72], [78, 72]],
   equilateral: [[0, -100], [-87, 50], [87, 50]],
   rightTriangle: [[-85, -75], [-85, 75], [90, 75]],
   rightIsosceles: [[-75, -75], [-75, 75], [75, 75]],
