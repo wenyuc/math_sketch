@@ -17,6 +17,7 @@ const textInput = document.getElementById("text-content");
 const textSizeInput = document.getElementById("text-size");
 const textSizeValue = document.getElementById("text-size-value");
 const vertexLabelButton = document.getElementById("vertex-label-toggle");
+const midpointButton = document.getElementById("midpoint-toggle");
 
 const shapes = {
   point: {
@@ -255,8 +256,27 @@ function selectShape(element, part = null) {
     }
   }
   updateVertexLabelButton();
+  updateMidpointButton();
   updateCurveControls();
   updateStatus();
+}
+
+function getMidpointMarkersFor(shape) {
+  return Array.from(layer.querySelectorAll(".geometry[data-midpoint-for]"))
+    .filter((marker) => marker.dataset.midpointFor === shape.dataset.id);
+}
+
+function updateMidpointButton() {
+  const supportsMidpoints = Boolean(selected && (
+    vertexPositions[selected.dataset.type]
+    || selected.dataset.type === "segment"
+    || selected.dataset.type === "dashSegment"
+    || selected.dataset.type === "numberline"
+  ));
+  const hasMarkers = supportsMidpoints && getMidpointMarkersFor(selected).length > 0;
+  midpointButton.disabled = !supportsMidpoints;
+  midpointButton.textContent = hasMarkers ? "取消中点标记" : "标记中点";
+  midpointButton.setAttribute("aria-pressed", String(Boolean(hasMarkers)));
 }
 
 function updateVertexLabelButton() {
@@ -350,6 +370,51 @@ function polygonCanvasPoints(shape) {
   if (!vertices) return null;
   const target = shape.querySelector(".graph-part") || shape;
   return vertices.map(([x, y]) => pointToCanvas(target, x, y));
+}
+
+function shapeEdgeMidpoints(shape) {
+  const vertices = polygonCanvasPoints(shape);
+  if (vertices) {
+    return vertices.map((vertex, index) => {
+      const next = vertices[(index + 1) % vertices.length];
+      return { x: (vertex.x + next.x) / 2, y: (vertex.y + next.y) / 2 };
+    });
+  }
+  if (shape.dataset.type === "segment" || shape.dataset.type === "dashSegment") {
+    const endpoints = segmentEndpoints(shape);
+    if (!endpoints) return [];
+    return [{ x: (endpoints[0].x + endpoints[1].x) / 2, y: (endpoints[0].y + endpoints[1].y) / 2 }];
+  }
+  if (shape.dataset.type === "numberline") {
+    return [pointToCanvas(shape, 0, 0)];
+  }
+  return [];
+}
+
+function toggleMidpointMarkers() {
+  if (!selected) return;
+  const shape = selected;
+  const existingMarkers = getMidpointMarkersFor(shape);
+  if (existingMarkers.length > 0) {
+    existingMarkers.forEach((marker) => marker.remove());
+    updateMidpointButton();
+    updateStatus();
+    return;
+  }
+
+  shapeEdgeMidpoints(shape).forEach((point) => {
+    const marker = createGeometryElement(
+      "midpointMarker",
+      "边中点",
+      '<circle class="solid-dot midpoint-marker" cx="0" cy="0" r="4"/>',
+      point.x,
+      point.y,
+    );
+    marker.dataset.midpointFor = shape.dataset.id;
+    layer.append(marker);
+  });
+  updateMidpointButton();
+  updateStatus();
 }
 
 function canvasSegments() {
@@ -871,6 +936,7 @@ document.getElementById("delete-shape").addEventListener("click", () => {
   selectShape(null);
 });
 vertexLabelButton.addEventListener("click", toggleVertexLabels);
+midpointButton.addEventListener("click", toggleMidpointMarkers);
 document.getElementById("clear-canvas").addEventListener("click", () => {
   cancelLineTool();
   layer.replaceChildren();
