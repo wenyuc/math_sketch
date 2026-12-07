@@ -13,6 +13,9 @@ const curveOpeningLabel = document.getElementById("curve-opening-label");
 const curveLengthInput = document.getElementById("curve-length");
 const curveLengthValue = document.getElementById("curve-length-value");
 const curveLengthLabel = document.getElementById("curve-length-label");
+const textInput = document.getElementById("text-content");
+const textSizeInput = document.getElementById("text-size");
+const textSizeValue = document.getElementById("text-size-value");
 
 const shapes = {
   point: {
@@ -185,7 +188,7 @@ function updateCurveControls() {
 function updateStatus() {
   const items = layer.querySelectorAll(".geometry");
   emptyState.classList.toggle("hidden", items.length > 0);
-  canvasCount.textContent = `${items.length} 个图形`;
+  canvasCount.textContent = `${items.length} 个对象`;
   if (lineToolActive) {
     const toolName = lineToolType === "dashSegment" ? "虚线段工具" : "线段工具";
     selectionStatus.textContent = lineFirstPoint
@@ -201,9 +204,11 @@ function updateStatus() {
           : null;
     const hint = partName
       ? `${partName}已选中，拖动移动`
-      : selected.dataset.type === "coordinates"
-        ? "拖动图形移动，拖动坐标轴调整位置"
-        : "拖动移动，滚轮缩放";
+      : selected.dataset.type === "text"
+        ? "拖动移动，可在上方编辑文字和字号"
+        : selected.dataset.type === "coordinates"
+          ? "拖动图形移动，拖动坐标轴调整位置"
+          : "拖动移动，滚轮缩放";
     selectionStatus.textContent = `已选中：${selected.dataset.name} · ${hint}`;
   } else {
     selectionStatus.textContent = items.length > 0
@@ -222,6 +227,11 @@ function selectShape(element, part = null) {
   if (selected) selected.classList.add("is-selected");
   if (selected) selected.classList.toggle("has-part-selection", Boolean(selectedPart));
   if (selectedPart) selectedPart.classList.add("is-part-selected");
+  if (selected?.dataset.type === "text") {
+    textInput.value = selected.querySelector("text").textContent;
+    textSizeInput.value = selected.dataset.fontSize;
+    textSizeValue.value = selected.dataset.fontSize;
+  }
   updateCurveControls();
   updateStatus();
 }
@@ -266,6 +276,41 @@ function addShape(type, withAxes = false) {
   const y = bounds.height * (0.37 + ((addOffset % 3) * 0.11));
   addOffset += 1;
   createGeometry(type, definition.name, definition.markup, x, y, withAxes);
+}
+
+function addText() {
+  const content = textInput.value;
+  if (!content.trim()) {
+    textInput.focus();
+    return;
+  }
+
+  const fontSize = textSizeInput.value;
+  const bounds = canvas.viewBox.baseVal;
+  const x = bounds.width * (0.36 + ((addOffset % 4) * 0.095));
+  const y = bounds.height * (0.37 + ((addOffset % 3) * 0.11));
+  addOffset += 1;
+  const text = createGeometry(
+    "text",
+    "文字",
+    '<text text-anchor="middle" dominant-baseline="middle"></text>',
+    x,
+    y,
+  );
+  text.dataset.fontSize = fontSize;
+  text.style.fontSize = `${fontSize}px`;
+  textSizeInput.value = fontSize;
+  textSizeValue.value = fontSize;
+  text.querySelector("text").textContent = content;
+  textInput.value = content;
+}
+
+function updateSelectedText() {
+  textSizeValue.value = textSizeInput.value;
+  if (!selected || selected.dataset.type !== "text") return;
+  selected.querySelector("text").textContent = textInput.value;
+  selected.dataset.fontSize = textSizeInput.value;
+  selected.style.fontSize = `${textSizeInput.value}px`;
 }
 
 function setScale(element, scale) {
@@ -568,12 +613,20 @@ document.getElementById("clear-canvas").addEventListener("click", () => {
   layer.replaceChildren();
   selectShape(null);
 });
+document.getElementById("add-text").addEventListener("click", addText);
+textInput.addEventListener("input", () => {
+  if (selected?.dataset.type === "text") {
+    selected.querySelector("text").textContent = textInput.value;
+  }
+});
+textSizeInput.addEventListener("input", updateSelectedText);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     cancelLineTool();
     selectShape(null);
   }
-  if ((event.key === "Delete" || event.key === "Backspace") && selected && !lineToolActive) {
+  const editingText = event.target === textInput;
+  if ((event.key === "Delete" || event.key === "Backspace") && selected && !lineToolActive && !editingText) {
     selected.remove();
     selectShape(null);
   }

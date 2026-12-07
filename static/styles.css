@@ -79,6 +79,15 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); letter-spacing: -1.2px; font-
 .curve-controls input { width: 105px; accent-color: var(--blue); cursor: pointer; }
 .curve-controls output { min-width: 24px; color: #758195; font-size: 10px; text-align: center; }
 .curve-length-label { margin-left: 9px; }
+.text-controls { min-height: 48px; padding: 7px 22px; display: flex; align-items: center; gap: 9px; border-bottom: 1px solid var(--border); background: #fbfcff; }
+.text-controls label { color: #7d8998; font-size: 10px; white-space: nowrap; }
+.text-controls input[type="text"] { width: min(280px, 36%); min-width: 100px; height: 29px; padding: 0 9px; border: 1px solid #e3e9f1; border-radius: 5px; background: #fff; color: var(--ink); font-size: 11px; }
+.text-controls input[type="text"]:focus { border-color: #9eb8ea; outline: 2px solid #e5edfc; }
+.text-controls input[type="range"] { width: 110px; accent-color: var(--blue); cursor: pointer; }
+.text-controls output { min-width: 20px; color: #758195; font-size: 10px; text-align: center; }
+.text-add-button { height: 29px; padding: 0 11px; border: 1px solid #d5e1f8; border-radius: 5px; background: #f3f7ff; color: #4778e8; font-size: 10px; cursor: pointer; white-space: nowrap; }
+.text-add-button:hover { border-color: #a9bfed; background: #eaf1ff; }
+.text-add-button:focus-visible { outline: 3px solid #b8cdfb; outline-offset: 2px; }
 .line-control { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
 .line-control label { color: #7d8998; font-size: 10px; white-space: nowrap; }
 .line-control input { width: 75px; accent-color: var(--blue); cursor: pointer; }
@@ -99,6 +108,7 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); letter-spacing: -1.2px; font-
 .geometry .shape-no-fill { fill: none; }
 .geometry .dashed-line { stroke-dasharray: 9 7; }
 .geometry text { stroke: none; fill: #62758d; font: 16px "DM Sans", "Noto Sans SC", sans-serif; user-select: none; }
+.geometry[data-type="text"] text { font: inherit; }
 .geometry.is-selected:not(.has-part-selection) > * { stroke: #4778e8; }
 .geometry.is-selected:not(.has-part-selection) .shape-fill { fill: rgba(71, 120, 232, .12); }
 .geometry.is-selected:not(.has-part-selection) text { fill: #4778e8; }
@@ -145,6 +155,9 @@ kbd { padding: 2px 5px; border: 1px solid #e5eaf0; border-radius: 3px; backgroun
   .toolbar-actions { gap: 5px; }
   .curve-controls { flex-wrap: wrap; padding: 7px 12px; }
   .curve-controls input { width: 72px; }
+  .text-controls { flex-wrap: wrap; padding: 8px 12px; }
+  .text-controls input[type="text"] { flex: 1; width: auto; }
+  .text-controls input[type="range"] { width: 80px; }
 }
 @media (max-width: 760px) {
   .topbar { height: 58px; padding: 0 18px; }

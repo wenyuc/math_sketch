@@ -100,8 +100,16 @@
             <input id="curve-length" type="range" min="50" max="160" step="1" value="100">
             <output id="curve-length-value" for="curve-length">100</output>
           </div>
+          <div class="text-controls" aria-label="文字编辑">
+            <label for="text-content">文字</label>
+            <input id="text-content" type="text" placeholder="输入要添加到画布的文字" aria-label="画布文字">
+            <label for="text-size">字号</label>
+            <input id="text-size" type="range" min="12" max="48" step="1" value="24">
+            <output id="text-size-value" for="text-size">24</output>
+            <button class="text-add-button" id="add-text" type="button">添加文字</button>
+          </div>
           <div class="canvas-wrap">
-            <svg id="drawing-canvas" viewBox="0 0 1200 680" role="application" aria-label="几何图形画布。拖动图形以移动，滚动鼠标滚轮以缩放，选择线段或虚线段后点击两点绘制。">
+            <svg id="drawing-canvas" viewBox="0 0 1200 680" role="application" aria-label="几何画布。拖动图形或文字以移动，滚动鼠标滚轮以缩放，选择线段或虚线段后点击两点绘制。">
               <defs>
                 <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
                   <circle cx="1" cy="1" r="1" fill="#dfe7ef"/>
@@ -120,10 +128,10 @@
             </div>
           </div>
           <footer class="canvas-footer">
-            <span><kbd>拖动</kbd> 移动图形</span>
+            <span><kbd>拖动</kbd> 移动对象</span>
             <span><kbd>滚轮</kbd> 缩放所选图形</span>
             <span><kbd>Esc</kbd> 取消当前操作</span>
-            <span class="canvas-count" id="canvas-count">0 个图形</span>
+            <span class="canvas-count" id="canvas-count">0 个对象</span>
           </footer>
         </section>
       </section>
