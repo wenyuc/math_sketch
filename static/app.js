@@ -18,6 +18,7 @@ const textSizeInput = document.getElementById("text-size");
 const textSizeValue = document.getElementById("text-size-value");
 const vertexLabelButton = document.getElementById("vertex-label-toggle");
 const midpointButton = document.getElementById("midpoint-toggle");
+const angleBisectorButton = document.getElementById("angle-bisector-toggle");
 
 const shapes = {
   point: {
@@ -145,6 +146,7 @@ let lineToolActive = false;
 let lineToolType = "segment";
 let activeToolButton = null;
 let lineFirstPoint = null;
+let angleBisectorTarget = null;
 
 function isParabola(type) {
   return type.startsWith("parabola");
@@ -211,6 +213,8 @@ function updateStatus() {
     selectionStatus.textContent = lineFirstPoint
       ? `${toolName}：已确定第一个点，请点击第二个点`
       : `${toolName}：请在画布点击第一个点`;
+  } else if (angleBisectorTarget) {
+    selectionStatus.textContent = `角平分线工具：请点击${angleBisectorTarget.dataset.name}的一个顶点，按 Esc 取消`;
   } else if (selected) {
     const partName = selectedPart?.dataset.axis === "x"
       ? "x 轴"
@@ -257,6 +261,7 @@ function selectShape(element, part = null) {
   }
   updateVertexLabelButton();
   updateMidpointButton();
+  updateAngleBisectorButton();
   updateCurveControls();
   updateStatus();
 }
@@ -277,6 +282,13 @@ function updateMidpointButton() {
   midpointButton.disabled = !supportsMidpoints;
   midpointButton.textContent = hasMarkers ? "取消中点标记" : "标记中点";
   midpointButton.setAttribute("aria-pressed", String(Boolean(hasMarkers)));
+}
+
+function updateAngleBisectorButton() {
+  const supportsAngleBisector = Boolean(selected && vertexPositions[selected.dataset.type]);
+  angleBisectorButton.disabled = !supportsAngleBisector && !angleBisectorTarget;
+  angleBisectorButton.textContent = angleBisectorTarget ? "取消角平分线" : "角平分线";
+  angleBisectorButton.setAttribute("aria-pressed", String(Boolean(angleBisectorTarget)));
 }
 
 function updateVertexLabelButton() {
@@ -389,6 +401,136 @@ function shapeEdgeMidpoints(shape) {
     return [pointToCanvas(shape, 0, 0)];
   }
   return [];
+}
+
+function crossProduct(first, second) {
+  return (first.x * second.y) - (first.y * second.x);
+}
+
+function angleBisectorEndpoint(vertices, vertexIndex) {
+  const vertex = vertices[vertexIndex];
+  const previous = vertices[(vertexIndex - 1 + vertices.length) % vertices.length];
+  const next = vertices[(vertexIndex + 1) % vertices.length];
+  const unitVector = (point) => {
+    const vector = { x: point.x - vertex.x, y: point.y - vertex.y };
+    const length = Math.hypot(vector.x, vector.y);
+    return length > 0 ? { x: vector.x / length, y: vector.y / length } : null;
+  };
+  const previousDirection = unitVector(previous);
+  const nextDirection = unitVector(next);
+  if (!previousDirection || !nextDirection) return null;
+
+  const direction = {
+    x: previousDirection.x + nextDirection.x,
+    y: previousDirection.y + nextDirection.y,
+  };
+  const directionLength = Math.hypot(direction.x, direction.y);
+  if (directionLength < 1e-8) return null;
+  direction.x /= directionLength;
+  direction.y /= directionLength;
+
+  let closestDistance = Infinity;
+  let endpoint = null;
+  for (let index = 0; index < vertices.length; index += 1) {
+    const edgeStart = vertices[index];
+    const edgeEnd = vertices[(index + 1) % vertices.length];
+    const edge = { x: edgeEnd.x - edgeStart.x, y: edgeEnd.y - edgeStart.y };
+    const denominator = crossProduct(direction, edge);
+    if (Math.abs(denominator) < 1e-8) continue;
+
+    const offset = { x: edgeStart.x - vertex.x, y: edgeStart.y - vertex.y };
+    const distance = crossProduct(offset, edge) / denominator;
+    const edgeRatio = crossProduct(offset, direction) / denominator;
+    if (distance <= 1e-6 || edgeRatio < -1e-8 || edgeRatio > 1 + 1e-8) continue;
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      endpoint = {
+        x: vertex.x + (direction.x * distance),
+        y: vertex.y + (direction.y * distance),
+      };
+    }
+  }
+  return endpoint;
+}
+
+function angleVertexHitRadius() {
+  const transform = canvas.getScreenCTM();
+  const scale = Math.hypot(transform.a, transform.b);
+  return scale > 0 ? 18 / scale : 18;
+}
+
+function nearestAngleVertex(point, vertices) {
+  const hitRadius = angleVertexHitRadius();
+  let closestIndex = -1;
+  let closestDistance = hitRadius;
+  vertices.forEach((vertex, index) => {
+    const distance = Math.hypot(point.x - vertex.x, point.y - vertex.y);
+    if (distance <= closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  });
+  return closestIndex;
+}
+
+function updateAngleBisectorPreview(point = null) {
+  if (!angleBisectorTarget) return;
+  const vertices = polygonCanvasPoints(angleBisectorTarget);
+  if (!vertices) return;
+  previewLayer.replaceChildren();
+
+  const hoveredIndex = point ? nearestAngleVertex(point, vertices) : -1;
+  const preview = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  preview.setAttribute("class", "line-preview angle-bisector-preview");
+  const markerRadius = angleVertexHitRadius() * 0.45;
+  vertices.forEach((vertex, index) => {
+    const marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    marker.setAttribute("class", index === hoveredIndex ? "angle-vertex-target is-hovered" : "angle-vertex-target");
+    marker.setAttribute("cx", String(vertex.x));
+    marker.setAttribute("cy", String(vertex.y));
+    marker.setAttribute("r", String(markerRadius));
+    preview.append(marker);
+  });
+
+  if (hoveredIndex >= 0) {
+    const endpoint = angleBisectorEndpoint(vertices, hoveredIndex);
+    if (endpoint) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      line.setAttribute("class", "angle-bisector-line");
+      line.setAttribute(
+        "d",
+        `M${vertices[hoveredIndex].x} ${vertices[hoveredIndex].y}L${endpoint.x} ${endpoint.y}`,
+      );
+      preview.append(line);
+    }
+  }
+  previewLayer.append(preview);
+}
+
+function cancelAngleBisectorTool() {
+  if (!angleBisectorTarget) return;
+  angleBisectorTarget = null;
+  angleBisectorButton.classList.remove("tool-active");
+  canvas.classList.remove("angle-bisector-mode");
+  previewLayer.replaceChildren();
+  updateAngleBisectorButton();
+  updateStatus();
+}
+
+function toggleAngleBisectorTool() {
+  if (angleBisectorTarget) {
+    cancelAngleBisectorTool();
+    return;
+  }
+  if (!selected || !vertexPositions[selected.dataset.type]) return;
+
+  cancelLineTool();
+  angleBisectorTarget = selected;
+  angleBisectorButton.classList.add("tool-active");
+  canvas.classList.add("angle-bisector-mode");
+  updateAngleBisectorButton();
+  updateAngleBisectorPreview();
+  updateStatus();
 }
 
 function toggleMidpointMarkers() {
@@ -781,6 +923,7 @@ installCoordinateButtons();
 document.getElementById("shape-grid").addEventListener("click", (event) => {
   const axesButton = event.target.closest("[data-add-with-axes]");
   if (axesButton) {
+    cancelAngleBisectorTool();
     cancelLineTool();
     addShape(axesButton.dataset.addWithAxes, true);
     return;
@@ -788,6 +931,7 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
 
   const button = event.target.closest("[data-shape]");
   if (!button) return;
+  cancelAngleBisectorTool();
   if (button.dataset.shape === "segment" || button.dataset.shape === "dashSegment") {
     activateLineTool(button.dataset.shape, button);
     return;
@@ -798,6 +942,32 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
 
 canvas.addEventListener("pointerdown", (event) => {
   const point = pointInCanvas(event);
+  if (angleBisectorTarget) {
+    const target = angleBisectorTarget;
+    const vertices = polygonCanvasPoints(target);
+    const vertexIndex = vertices ? nearestAngleVertex(point, vertices) : -1;
+    if (vertexIndex < 0) {
+      selectionStatus.textContent = "请点击高亮的顶点，按 Esc 取消";
+      event.preventDefault();
+      return;
+    }
+
+    const endpoint = angleBisectorEndpoint(vertices, vertexIndex);
+    if (!endpoint) {
+      selectionStatus.textContent = "无法计算该角的角平分线";
+      event.preventDefault();
+      return;
+    }
+
+    const vertex = vertices[vertexIndex];
+    const centerX = (vertex.x + endpoint.x) / 2;
+    const centerY = (vertex.y + endpoint.y) / 2;
+    const markup = `<path class="shape-no-fill" d="M${vertex.x - centerX} ${vertex.y - centerY}L${endpoint.x - centerX} ${endpoint.y - centerY}"/>`;
+    cancelAngleBisectorTool();
+    createGeometry("segment", "角平分线", markup, centerX, centerY);
+    event.preventDefault();
+    return;
+  }
   if (lineToolActive) {
     if (!lineFirstPoint) {
       lineFirstPoint = point;
@@ -855,6 +1025,10 @@ canvas.addEventListener("pointerdown", (event) => {
 
 canvas.addEventListener("pointermove", (event) => {
   const point = pointInCanvas(event);
+  if (angleBisectorTarget) {
+    updateAngleBisectorPreview(point);
+    return;
+  }
   if (lineToolActive && lineFirstPoint) updateLinePreview(point);
   if (!dragging) return;
 
@@ -886,7 +1060,7 @@ canvas.addEventListener("pointerup", stopDragging);
 canvas.addEventListener("pointercancel", stopDragging);
 
 canvas.addEventListener("wheel", (event) => {
-  if (lineToolActive) return;
+  if (lineToolActive || angleBisectorTarget) return;
   const target = event.target.closest(".geometry");
   if (!target) return;
   event.preventDefault();
@@ -925,19 +1099,30 @@ curveOpeningInput.addEventListener("input", updateSelectedCurve);
 curveLengthInput.addEventListener("input", updateSelectedCurve);
 
 document.getElementById("scale-up").addEventListener("click", () => {
+  cancelAngleBisectorTool();
   if (selected) setScale(selected, Number(selected.dataset.scale) * 1.15);
 });
 document.getElementById("scale-down").addEventListener("click", () => {
+  cancelAngleBisectorTool();
   if (selected) setScale(selected, Number(selected.dataset.scale) / 1.15);
 });
 document.getElementById("delete-shape").addEventListener("click", () => {
   if (!selected) return;
+  cancelAngleBisectorTool();
   selected.remove();
   selectShape(null);
 });
-vertexLabelButton.addEventListener("click", toggleVertexLabels);
-midpointButton.addEventListener("click", toggleMidpointMarkers);
+vertexLabelButton.addEventListener("click", () => {
+  cancelAngleBisectorTool();
+  toggleVertexLabels();
+});
+midpointButton.addEventListener("click", () => {
+  cancelAngleBisectorTool();
+  toggleMidpointMarkers();
+});
+angleBisectorButton.addEventListener("click", toggleAngleBisectorTool);
 document.getElementById("clear-canvas").addEventListener("click", () => {
+  cancelAngleBisectorTool();
   cancelLineTool();
   layer.replaceChildren();
   selectShape(null);
@@ -951,11 +1136,13 @@ textInput.addEventListener("input", () => {
 textSizeInput.addEventListener("input", updateSelectedFontSize);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
+    cancelAngleBisectorTool();
     cancelLineTool();
     selectShape(null);
   }
   const editingText = event.target === textInput;
   if ((event.key === "Delete" || event.key === "Backspace") && selected && !lineToolActive && !editingText) {
+    cancelAngleBisectorTool();
     selected.remove();
     selectShape(null);
   }
