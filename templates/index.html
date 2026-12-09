@@ -92,6 +92,7 @@
               <button class="vertex-label-button" id="vertex-label-toggle" type="button" aria-pressed="false" disabled>标注顶点</button>
               <button class="midpoint-button" id="midpoint-toggle" type="button" aria-pressed="false" disabled>标记中点</button>
               <button class="angle-bisector-button" id="angle-bisector-toggle" type="button" aria-pressed="false" disabled>角平分线</button>
+              <button class="altitude-button" id="altitude-toggle" type="button" aria-pressed="false" disabled>垂线模式</button>
               <button class="clear-button" id="clear-canvas">清空画布</button>
             </div>
           </div>
@@ -112,7 +113,7 @@
             <button class="text-add-button" id="add-text" type="button">添加文字</button>
           </div>
           <div class="canvas-wrap">
-            <svg id="drawing-canvas" viewBox="0 0 1200 680" role="application" aria-label="几何画布。拖动图形或文字以移动，滚动鼠标滚轮以缩放，选择线段或虚线段后点击两点绘制，选择多边形后可点击角平分线工具选择顶点。">
+            <svg id="drawing-canvas" viewBox="0 0 1200 680" role="application" aria-label="几何画布。拖动图形或文字以移动，滚动鼠标滚轮以缩放，选择线段或虚线段后点击两点绘制；角平分线和垂线工具可悬停顶点预览并点击确认绘制。">
               <defs>
                 <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
                   <circle cx="1" cy="1" r="1" fill="#dfe7ef"/>

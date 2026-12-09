@@ -98,11 +98,12 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); letter-spacing: -1.2px; font-
 .delete-button svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .clear-button { height: 30px; padding: 0 10px; border: 1px solid #e9edf3; border-radius: 6px; background: #fff; color: #7d8998; font-size: 10px; cursor: pointer; }
 .clear-button:hover { border-color: #f0c7c7; color: #cf6262; background: #fffafa; }
-.vertex-label-button, .midpoint-button, .angle-bisector-button { height: 30px; padding: 0 10px; border: 1px solid #d5e1f8; border-radius: 6px; background: #f3f7ff; color: #4778e8; font-size: 10px; cursor: pointer; white-space: nowrap; }
-.vertex-label-button:hover:not(:disabled), .midpoint-button:hover:not(:disabled), .angle-bisector-button:hover:not(:disabled) { border-color: #a9bfed; background: #eaf1ff; }
-.vertex-label-button:disabled, .midpoint-button:disabled, .angle-bisector-button:disabled { border-color: #edf0f4; background: #fafbfd; color: #a2acb8; cursor: not-allowed; }
-.vertex-label-button:focus-visible, .midpoint-button:focus-visible, .angle-bisector-button:focus-visible { outline: 3px solid #b8cdfb; outline-offset: 2px; }
+.vertex-label-button, .midpoint-button, .angle-bisector-button, .altitude-button { height: 30px; padding: 0 10px; border: 1px solid #d5e1f8; border-radius: 6px; background: #f3f7ff; color: #4778e8; font-size: 10px; cursor: pointer; white-space: nowrap; }
+.vertex-label-button:hover:not(:disabled), .midpoint-button:hover:not(:disabled), .angle-bisector-button:hover:not(:disabled), .altitude-button:hover:not(:disabled) { border-color: #a9bfed; background: #eaf1ff; }
+.vertex-label-button:disabled, .midpoint-button:disabled, .angle-bisector-button:disabled, .altitude-button:disabled { border-color: #edf0f4; background: #fafbfd; color: #a2acb8; cursor: not-allowed; }
+.vertex-label-button:focus-visible, .midpoint-button:focus-visible, .angle-bisector-button:focus-visible, .altitude-button:focus-visible { outline: 3px solid #b8cdfb; outline-offset: 2px; }
 .angle-bisector-button.tool-active { border-color: #8eadee; background: #eaf1ff; box-shadow: inset 0 0 0 1px #dce7ff; }
+.altitude-button.tool-active { border-color: #8eadee; background: #eaf1ff; box-shadow: inset 0 0 0 1px #dce7ff; }
 .geometry .vertex-label { font-weight: 600; }
 .canvas-wrap { min-height: 0; flex: 1; position: relative; background: #fcfdff; }
 #drawing-canvas { width: 100%; height: 100%; min-height: 490px; display: block; touch-action: none; }
@@ -139,13 +140,13 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); letter-spacing: -1.2px; font-
 .line-preview path { fill: none; stroke: #4778e8; stroke-width: 2; stroke-dasharray: 7 6; }
 .line-preview.dashed-line path { stroke-dasharray: 3 6; }
 .line-preview circle { fill: #fff; stroke: #4778e8; stroke-width: 2; }
-.angle-bisector-preview { pointer-events: none; }
-.angle-bisector-preview .angle-vertex-target { fill: #fff; stroke: #4778e8; stroke-width: 2; }
-.angle-bisector-preview .angle-vertex-target.is-hovered { fill: #4778e8; }
-.angle-bisector-preview .angle-bisector-line { fill: none; stroke: #4778e8; stroke-width: 2; stroke-dasharray: 7 6; }
+.angle-bisector-preview, .altitude-preview { pointer-events: none; }
+.angle-bisector-preview .angle-vertex-target, .altitude-preview .altitude-vertex-target { fill: #fff; stroke: #4778e8; stroke-width: 2; }
+.angle-bisector-preview .angle-vertex-target.is-hovered, .altitude-preview .altitude-vertex-target.is-hovered { fill: #4778e8; }
+.angle-bisector-preview .angle-bisector-line, .altitude-preview .altitude-perpendicular-line { fill: none; stroke: #4778e8; stroke-width: 2; stroke-dasharray: 7 6; }
 .triangle-vertex-handles { pointer-events: none; }
 .triangle-vertex-handles circle { fill: #fff; stroke: #4778e8; stroke-width: 2; }
-#drawing-canvas.angle-bisector-mode { cursor: crosshair; }
+#drawing-canvas.angle-bisector-mode, #drawing-canvas.altitude-mode { cursor: crosshair; }
 .empty-state { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; pointer-events: none; }
 .empty-state.hidden { display: none; }
 .empty-icon { width: 58px; height: 58px; margin-bottom: 3px; display: grid; place-items: center; border-radius: 15px; background: #f1f5fc; }

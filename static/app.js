@@ -19,6 +19,7 @@ const textSizeValue = document.getElementById("text-size-value");
 const vertexLabelButton = document.getElementById("vertex-label-toggle");
 const midpointButton = document.getElementById("midpoint-toggle");
 const angleBisectorButton = document.getElementById("angle-bisector-toggle");
+const altitudeButton = document.getElementById("altitude-toggle");
 
 const shapes = {
   point: {
@@ -152,6 +153,7 @@ let lineToolType = "segment";
 let activeToolButton = null;
 let lineFirstPoint = null;
 let angleBisectorTarget = null;
+let altitudeTarget = null;
 
 function isParabola(type) {
   return type.startsWith("parabola");
@@ -220,6 +222,8 @@ function updateStatus() {
       : `${toolName}：请在画布点击第一个点`;
   } else if (angleBisectorTarget) {
     selectionStatus.textContent = `角平分线工具：请点击${angleBisectorTarget.dataset.name}的一个顶点，按 Esc 取消`;
+  } else if (altitudeTarget) {
+    selectionStatus.textContent = `垂线工具：请悬停并点击${altitudeTarget.dataset.name}的一个顶点，按 Esc 取消`;
   } else if (selected) {
     const partName = selectedPart?.dataset.axis === "x"
       ? "x 轴"
@@ -269,6 +273,7 @@ function selectShape(element, part = null) {
   }
   updateVertexLabelButton();
   updateMidpointButton();
+  updateAltitudeButton();
   updateAngleBisectorButton();
   updateCurveControls();
   updateStatus();
@@ -290,6 +295,14 @@ function updateMidpointButton() {
   midpointButton.disabled = !supportsMidpoints;
   midpointButton.textContent = hasMarkers ? "取消中点标记" : "标记中点";
   midpointButton.setAttribute("aria-pressed", String(Boolean(hasMarkers)));
+}
+
+function updateAltitudeButton() {
+  const supportsAltitudes = Boolean(selected && vertexPositions[selected.dataset.type]?.length === 3);
+  altitudeButton.disabled = !supportsAltitudes && !altitudeTarget;
+  altitudeButton.textContent = altitudeTarget ? "取消垂线" : "垂线模式";
+  altitudeButton.classList.toggle("tool-active", Boolean(altitudeTarget));
+  altitudeButton.setAttribute("aria-pressed", String(Boolean(altitudeTarget)));
 }
 
 function updateAngleBisectorButton() {
@@ -484,6 +497,29 @@ function angleBisectorEndpoint(vertices, vertexIndex) {
   return endpoint;
 }
 
+function projectPointToLine(point, first, second) {
+  const edge = { x: second.x - first.x, y: second.y - first.y };
+  const lengthSquared = (edge.x ** 2) + (edge.y ** 2);
+  if (lengthSquared < 1e-8) return null;
+  const offset = { x: point.x - first.x, y: point.y - first.y };
+  const ratio = ((offset.x * edge.x) + (offset.y * edge.y)) / lengthSquared;
+  return {
+    x: first.x + (edge.x * ratio),
+    y: first.y + (edge.y * ratio),
+  };
+}
+
+function altitudeEndpoint(vertices, vertexIndex) {
+  const firstEdge = { x: vertices[1].x - vertices[0].x, y: vertices[1].y - vertices[0].y };
+  const secondEdge = { x: vertices[2].x - vertices[0].x, y: vertices[2].y - vertices[0].y };
+  if (Math.abs(crossProduct(firstEdge, secondEdge)) < 1e-8) return null;
+
+  const vertex = vertices[vertexIndex];
+  const sideStart = vertices[(vertexIndex + 1) % 3];
+  const sideEnd = vertices[(vertexIndex + 2) % 3];
+  return projectPointToLine(vertex, sideStart, sideEnd);
+}
+
 function vertexHitRadius() {
   const transform = canvas.getScreenCTM();
   const scale = Math.hypot(transform.a, transform.b);
@@ -506,7 +542,7 @@ function nearestPolygonVertex(point, vertices) {
 
 function updateDraggableTriangleVertexHandles() {
   previewLayer.replaceChildren();
-  if (!selected || !draggableTriangleVertexOrder[selected.dataset.type] || angleBisectorTarget || lineToolActive) return;
+  if (!selected || !draggableTriangleVertexOrder[selected.dataset.type] || angleBisectorTarget || altitudeTarget || lineToolActive) return;
   const vertices = polygonCanvasPoints(selected);
   if (!vertices) return;
 
@@ -575,12 +611,74 @@ function toggleAngleBisectorTool() {
   }
   if (!selected || !vertexPositions[selected.dataset.type]) return;
 
+  cancelAltitudeTool();
   cancelLineTool();
   angleBisectorTarget = selected;
   angleBisectorButton.classList.add("tool-active");
   canvas.classList.add("angle-bisector-mode");
   updateAngleBisectorButton();
   updateAngleBisectorPreview();
+  updateStatus();
+}
+
+function updateAltitudePreview(point = null) {
+  if (!altitudeTarget) return;
+  const vertices = polygonCanvasPoints(altitudeTarget);
+  if (!vertices || vertices.length !== 3) return;
+  previewLayer.replaceChildren();
+
+  const hoveredIndex = point ? nearestPolygonVertex(point, vertices) : -1;
+  const preview = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  preview.setAttribute("class", "line-preview altitude-preview");
+  const markerRadius = vertexHitRadius() * 0.45;
+  vertices.forEach((vertex, index) => {
+    const marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    marker.setAttribute("class", index === hoveredIndex ? "altitude-vertex-target is-hovered" : "altitude-vertex-target");
+    marker.setAttribute("cx", String(vertex.x));
+    marker.setAttribute("cy", String(vertex.y));
+    marker.setAttribute("r", String(markerRadius));
+    preview.append(marker);
+  });
+
+  if (hoveredIndex >= 0) {
+    const endpoint = altitudeEndpoint(vertices, hoveredIndex);
+    if (endpoint) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      line.setAttribute("class", "altitude-perpendicular-line");
+      line.setAttribute(
+        "d",
+        `M${vertices[hoveredIndex].x} ${vertices[hoveredIndex].y}L${endpoint.x} ${endpoint.y}`,
+      );
+      preview.append(line);
+    }
+  }
+  previewLayer.append(preview);
+}
+
+function cancelAltitudeTool() {
+  if (!altitudeTarget) return;
+  altitudeTarget = null;
+  altitudeButton.classList.remove("tool-active");
+  canvas.classList.remove("altitude-mode");
+  previewLayer.replaceChildren();
+  updateDraggableTriangleVertexHandles();
+  updateAltitudeButton();
+  updateStatus();
+}
+
+function toggleAltitudeTool() {
+  if (altitudeTarget) {
+    cancelAltitudeTool();
+    return;
+  }
+  if (!selected || vertexPositions[selected.dataset.type]?.length !== 3) return;
+
+  cancelAngleBisectorTool();
+  cancelLineTool();
+  altitudeTarget = selected;
+  canvas.classList.add("altitude-mode");
+  updateAltitudeButton();
+  updateAltitudePreview();
   updateStatus();
 }
 
@@ -908,6 +1006,16 @@ function makeSegmentMarkup(type, first, second) {
   };
 }
 
+function makePlainSegmentMarkup(first, second) {
+  const centerX = (first.x + second.x) / 2;
+  const centerY = (first.y + second.y) / 2;
+  return {
+    x: centerX,
+    y: centerY,
+    markup: `<path class="shape-no-fill" d="M${first.x - centerX} ${first.y - centerY}L${second.x - centerX} ${second.y - centerY}"/>`,
+  };
+}
+
 function updateLinePreview(point) {
   previewLayer.replaceChildren();
   if (!lineToolActive || !lineFirstPoint) return;
@@ -979,6 +1087,7 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
   const axesButton = event.target.closest("[data-add-with-axes]");
   if (axesButton) {
     cancelAngleBisectorTool();
+    cancelAltitudeTool();
     cancelLineTool();
     addShape(axesButton.dataset.addWithAxes, true);
     return;
@@ -987,6 +1096,7 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
   const button = event.target.closest("[data-shape]");
   if (!button) return;
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   if (button.dataset.shape === "segment" || button.dataset.shape === "dashSegment") {
     activateLineTool(button.dataset.shape, button);
     return;
@@ -997,6 +1107,29 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
 
 canvas.addEventListener("pointerdown", (event) => {
   const point = pointInCanvas(event);
+  if (altitudeTarget) {
+    const target = altitudeTarget;
+    const vertices = polygonCanvasPoints(target);
+    const vertexIndex = vertices ? nearestPolygonVertex(point, vertices) : -1;
+    if (vertexIndex < 0) {
+      selectionStatus.textContent = "请点击高亮的顶点，按 Esc 取消";
+      event.preventDefault();
+      return;
+    }
+
+    const endpoint = altitudeEndpoint(vertices, vertexIndex);
+    if (!endpoint) {
+      selectionStatus.textContent = "无法计算垂线：三角形已退化";
+      event.preventDefault();
+      return;
+    }
+
+    const segment = makePlainSegmentMarkup(vertices[vertexIndex], endpoint);
+    cancelAltitudeTool();
+    createGeometry("segment", "垂线", segment.markup, segment.x, segment.y);
+    event.preventDefault();
+    return;
+  }
   if (angleBisectorTarget) {
     const target = angleBisectorTarget;
     const vertices = polygonCanvasPoints(target);
@@ -1014,12 +1147,9 @@ canvas.addEventListener("pointerdown", (event) => {
       return;
     }
 
-    const vertex = vertices[vertexIndex];
-    const centerX = (vertex.x + endpoint.x) / 2;
-    const centerY = (vertex.y + endpoint.y) / 2;
-    const markup = `<path class="shape-no-fill" d="M${vertex.x - centerX} ${vertex.y - centerY}L${endpoint.x - centerX} ${endpoint.y - centerY}"/>`;
+    const segment = makePlainSegmentMarkup(vertices[vertexIndex], endpoint);
     cancelAngleBisectorTool();
-    createGeometry("segment", "角平分线", markup, centerX, centerY);
+    createGeometry("segment", "角平分线", segment.markup, segment.x, segment.y);
     event.preventDefault();
     return;
   }
@@ -1098,6 +1228,10 @@ canvas.addEventListener("pointerdown", (event) => {
 
 canvas.addEventListener("pointermove", (event) => {
   const point = pointInCanvas(event);
+  if (altitudeTarget) {
+    updateAltitudePreview(point);
+    return;
+  }
   if (angleBisectorTarget) {
     updateAngleBisectorPreview(point);
     return;
@@ -1145,7 +1279,7 @@ canvas.addEventListener("pointerup", stopDragging);
 canvas.addEventListener("pointercancel", stopDragging);
 
 canvas.addEventListener("wheel", (event) => {
-  if (lineToolActive || angleBisectorTarget) return;
+  if (lineToolActive || angleBisectorTarget || altitudeTarget) return;
   const target = event.target.closest(".geometry");
   if (!target) return;
   event.preventDefault();
@@ -1185,29 +1319,36 @@ curveLengthInput.addEventListener("input", updateSelectedCurve);
 
 document.getElementById("scale-up").addEventListener("click", () => {
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   if (selected) setScale(selected, Number(selected.dataset.scale) * 1.15);
 });
 document.getElementById("scale-down").addEventListener("click", () => {
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   if (selected) setScale(selected, Number(selected.dataset.scale) / 1.15);
 });
 document.getElementById("delete-shape").addEventListener("click", () => {
   if (!selected) return;
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   selected.remove();
   selectShape(null);
 });
 vertexLabelButton.addEventListener("click", () => {
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   toggleVertexLabels();
 });
 midpointButton.addEventListener("click", () => {
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   toggleMidpointMarkers();
 });
 angleBisectorButton.addEventListener("click", toggleAngleBisectorTool);
+altitudeButton.addEventListener("click", toggleAltitudeTool);
 document.getElementById("clear-canvas").addEventListener("click", () => {
   cancelAngleBisectorTool();
+  cancelAltitudeTool();
   cancelLineTool();
   layer.replaceChildren();
   selectShape(null);
@@ -1222,12 +1363,14 @@ textSizeInput.addEventListener("input", updateSelectedFontSize);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     cancelAngleBisectorTool();
+    cancelAltitudeTool();
     cancelLineTool();
     selectShape(null);
   }
   const editingText = event.target === textInput;
   if ((event.key === "Delete" || event.key === "Backspace") && selected && !lineToolActive && !editingText) {
     cancelAngleBisectorTool();
+    cancelAltitudeTool();
     selected.remove();
     selectShape(null);
   }
