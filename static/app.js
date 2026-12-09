@@ -887,6 +887,9 @@ function addShape(type, withAxes = false) {
   const y = bounds.height * (0.37 + ((addOffset % 3) * 0.11));
   addOffset += 1;
   createGeometry(type, definition.name, definition.markup, x, y, withAxes);
+  if (type === "circle") {
+    createGeometry("point", "圆心", '<circle class="solid-dot" cx="0" cy="0" r="5"/>', x, y);
+  }
 }
 
 function addText() {
