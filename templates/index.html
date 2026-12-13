@@ -37,14 +37,15 @@
               <p class="section-kicker">图形库</p>
               <h2>常用图形</h2>
             </div>
-            <span class="shape-count">26 种</span>
+            <span class="shape-count">27 种</span>
           </div>
-          <p class="panel-hint">点击添加；线段工具点两次；角落坐标按钮可同时添加坐标系</p>
+          <p class="panel-hint">点击添加；线段工具点两次；任意曲线按住拖动绘制；角落坐标按钮可同时添加坐标系</p>
 
           <div class="shape-grid" id="shape-grid">
             <button class="shape-button" data-shape="point"><span class="shape-icon"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="4" class="solid-dot"/></svg></span><span>点</span></button>
             <button class="shape-button" data-shape="segment" aria-pressed="false"><span class="shape-icon"><svg viewBox="0 0 48 48"><path d="M10 24h28"/><circle cx="10" cy="24" r="2"/><circle cx="38" cy="24" r="2"/></svg></span><span>线段</span></button>
             <button class="shape-button" data-shape="dashSegment" aria-pressed="false"><span class="shape-icon"><svg viewBox="0 0 48 48"><path d="M10 24h28" stroke-dasharray="4 3"/><circle cx="10" cy="24" r="2"/><circle cx="38" cy="24" r="2"/></svg></span><span>虚线段</span></button>
+            <button class="shape-button" data-shape="freeCurve" aria-pressed="false"><span class="shape-icon"><svg viewBox="0 0 48 48"><path d="M6 34c7 0 8-20 17-20s10 20 19 20"/></svg></span><span>任意曲线</span></button>
             <button class="shape-button" data-shape="numberline"><span class="shape-icon"><svg viewBox="0 0 48 48"><path d="M5 25h38m-5-5 5 5-5 5M8 21v8m8-6v4m8-6v8m8-6v4m8-8v8"/></svg></span><span>数轴</span></button>
             <button class="shape-button" data-shape="scalene"><span class="shape-icon"><svg viewBox="0 0 48 48"><path d="m8 39 15-31 18 31z"/></svg></span><span>斜三角形</span></button>
             <button class="shape-button" data-shape="isosceles"><span class="shape-icon"><svg viewBox="0 0 48 48"><path d="m10 40 14-33 14 33z"/></svg></span><span>等腰三角形</span></button>
@@ -93,9 +94,12 @@
               <button class="midpoint-button" id="midpoint-toggle" type="button" aria-pressed="false" disabled>标记中点</button>
               <button class="angle-bisector-button" id="angle-bisector-toggle" type="button" aria-pressed="false" disabled>角平分线</button>
               <button class="altitude-button" id="altitude-toggle" type="button" aria-pressed="false" disabled>垂线模式</button>
+              <button class="clear-button canvas-file-button" id="save-canvas" type="button">保存 JSON</button>
+              <button class="clear-button canvas-file-button" id="open-canvas" type="button">打开 JSON</button>
               <button class="clear-button" id="clear-canvas">清空画布</button>
             </div>
           </div>
+          <input id="canvas-file-input" type="file" accept=".json,application/json" hidden>
           <div class="curve-controls" id="curve-controls" hidden>
             <label id="curve-opening-label" for="curve-opening">开口宽窄</label>
             <input id="curve-opening" type="range" min="20" max="160" step="1" value="100">
@@ -113,7 +117,7 @@
             <button class="text-add-button" id="add-text" type="button">添加文字</button>
           </div>
           <div class="canvas-wrap">
-            <svg id="drawing-canvas" viewBox="0 0 1200 680" role="application" aria-label="几何画布。拖动图形或文字以移动，滚动鼠标滚轮以缩放，选择线段或虚线段后点击两点绘制；角平分线和垂线工具可悬停顶点预览并点击确认绘制。">
+            <svg id="drawing-canvas" viewBox="0 0 1200 680" role="application" aria-label="几何画布。拖动图形或文字以移动，滚动鼠标滚轮以缩放，选择线段或虚线段后点击两点绘制；选择任意曲线后按住并拖动绘制；角平分线和垂线工具可悬停顶点预览并点击确认绘制。">
               <defs>
                 <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
                   <circle cx="1" cy="1" r="1" fill="#dfe7ef"/>

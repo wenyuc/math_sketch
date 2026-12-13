@@ -20,6 +20,37 @@ const vertexLabelButton = document.getElementById("vertex-label-toggle");
 const midpointButton = document.getElementById("midpoint-toggle");
 const angleBisectorButton = document.getElementById("angle-bisector-toggle");
 const altitudeButton = document.getElementById("altitude-toggle");
+const canvasFileInput = document.getElementById("canvas-file-input");
+
+const svgNamespace = "http://www.w3.org/2000/svg";
+const canvasFileFormat = "math-sketch-canvas";
+const canvasFileVersion = 1;
+const allowedSvgTags = new Set(["circle", "ellipse", "g", "path", "polygon", "rect", "text"]);
+const allowedSvgAttributes = new Set([
+  "class", "cx", "cy", "d", "dominant-baseline", "height", "points", "r", "rx", "ry",
+  "text-anchor", "transform", "width", "x", "y",
+]);
+const allowedDataAttributes = new Set([
+  "data-altitude-for", "data-altitude-vertex", "data-annotation-for", "data-axis",
+  "data-axis-x", "data-axis-y", "data-font-size", "data-id", "data-length",
+  "data-midpoint-for", "data-name", "data-offset", "data-opening", "data-part",
+  "data-scale", "data-type", "data-vertices", "data-with-axes", "data-x", "data-y",
+]);
+const allowedSvgClasses = new Set([
+  "axis", "axis-draggable", "axis-hit", "axis-label", "axis-origin", "dashed-line",
+  "geometry", "geometry-part", "graph-part", "mark", "midpoint-marker", "shape-fill",
+  "shape-no-fill", "solid-dot", "vertex-label",
+]);
+const transientSvgClasses = new Set(["has-part-selection", "is-part-selected", "is-selected"]);
+const allowedSvgStyles = new Set(["--line-width", "font-size"]);
+const allowedGeometryTypes = new Set([
+  "circle", "coordinates", "dashSegment", "ellipse", "ellipseVertical", "equilateral",
+  "hyperbolaHorizontal", "hyperbolaVertical", "isosceles", "isoscelesTrapezoid",
+  "midpointMarker", "numberline", "obtuseTriangle", "parabolaDown", "parabolaLeft",
+  "parabolaRight", "parabolaUp", "point", "quadrilateral", "rectangle", "rightIsosceles",
+  "rightTrapezoid", "rightTriangle", "scalene", "segment", "square", "tallRectangle",
+  "text", "vertexLabel", "freeCurve",
+]);
 
 const shapes = {
   point: {
@@ -152,6 +183,9 @@ let lineToolActive = false;
 let lineToolType = "segment";
 let activeToolButton = null;
 let lineFirstPoint = null;
+let freeCurveToolActive = false;
+let freeCurveToolButton = null;
+let freeCurveDrawing = null;
 let angleBisectorTarget = null;
 let altitudeTarget = null;
 
@@ -220,6 +254,8 @@ function updateStatus() {
     selectionStatus.textContent = lineFirstPoint
       ? `${toolName}：已确定第一个点，请点击第二个点`
       : `${toolName}：请在画布点击第一个点`;
+  } else if (freeCurveToolActive) {
+    selectionStatus.textContent = "任意曲线工具：按住并拖动鼠标绘制，按 Esc 取消";
   } else if (angleBisectorTarget) {
     selectionStatus.textContent = `角平分线工具：请点击${angleBisectorTarget.dataset.name}的一个顶点，按 Esc 取消`;
   } else if (altitudeTarget) {
@@ -919,6 +955,245 @@ function addText() {
   textInput.value = content;
 }
 
+function normalizeTextInput() {
+  const value = textInput.value;
+  const cursor = textInput.selectionStart;
+  const normalized = value.replace(/\^o/gi, "°");
+  if (normalized !== value) {
+    const normalizedBeforeCursor = value.slice(0, cursor).replace(/\^o/gi, "°");
+    textInput.value = normalized;
+    textInput.setSelectionRange(normalizedBeforeCursor.length, normalizedBeforeCursor.length);
+  }
+  if (selected?.dataset.type === "text" || selected?.dataset.type === "vertexLabel") {
+    selected.querySelector("text").textContent = textInput.value;
+  }
+}
+
+function serializeSvgNode(node) {
+  if (node.nodeType === Node.TEXT_NODE) return { text: node.nodeValue };
+  if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI !== svgNamespace) {
+    throw new Error("画布中包含无法保存的内容");
+  }
+
+  const attributes = Array.from(node.attributes)
+    .filter((attribute) => attribute.name !== "style")
+    .map((attribute) => {
+      if (attribute.name !== "class") return [attribute.name, attribute.value];
+      const classes = attribute.value
+        .split(/\s+/)
+        .filter((className) => className && !transientSvgClasses.has(className));
+      if (classes.some((className) => !allowedSvgClasses.has(className))) {
+        throw new Error("画布中包含无法保存的样式");
+      }
+      return ["class", classes.join(" ")];
+    });
+
+  const styles = Array.from(node.style, (property) => [
+    property,
+    node.style.getPropertyValue(property),
+  ]);
+  if (styles.some(([property]) => !allowedSvgStyles.has(property))) {
+    throw new Error("画布中包含无法保存的样式");
+  }
+
+  return {
+    tag: node.localName,
+    attributes,
+    styles,
+    children: Array.from(node.childNodes, serializeSvgNode),
+  };
+}
+
+function restoreSvgNode(data, context, depth = 0) {
+  if (!data || typeof data !== "object" || Array.isArray(data) || depth > 32) {
+    throw new Error("JSON 文件中的图形结构无效");
+  }
+  if (Object.hasOwn(data, "text")) {
+    if (Object.keys(data).length !== 1 || typeof data.text !== "string") {
+      throw new Error("JSON 文件中的文字节点无效");
+    }
+    return document.createTextNode(data.text);
+  }
+
+  const expectedKeys = ["tag", "attributes", "styles", "children"];
+  if (Object.keys(data).length !== expectedKeys.length
+    || expectedKeys.some((key) => !Object.hasOwn(data, key))
+    || !allowedSvgTags.has(data.tag)
+    || !Array.isArray(data.attributes)
+    || !Array.isArray(data.styles)
+    || !Array.isArray(data.children)) {
+    throw new Error("JSON 文件中的图形结构无效");
+  }
+
+  context.nodeCount += 1;
+  const element = document.createElementNS(svgNamespace, data.tag);
+  const seenAttributes = new Set();
+  data.attributes.forEach((attribute) => {
+    if (!Array.isArray(attribute) || attribute.length !== 2
+      || typeof attribute[0] !== "string" || typeof attribute[1] !== "string") {
+      throw new Error("JSON 文件中的图形属性无效");
+    }
+    const [name, value] = attribute;
+    if (seenAttributes.has(name)
+      || (!allowedSvgAttributes.has(name) && !allowedDataAttributes.has(name))) {
+      throw new Error("JSON 文件包含不支持的图形属性");
+    }
+    seenAttributes.add(name);
+    if (name === "class") {
+      const classes = value.split(/\s+/).filter(Boolean);
+      if (classes.some((className) => !allowedSvgClasses.has(className))) {
+        throw new Error("JSON 文件包含不支持的图形样式");
+      }
+    }
+    element.setAttribute(name, value);
+  });
+
+  const seenStyles = new Set();
+  data.styles.forEach((style) => {
+    if (!Array.isArray(style) || style.length !== 2
+      || typeof style[0] !== "string" || typeof style[1] !== "string") {
+      throw new Error("JSON 文件中的图形样式无效");
+    }
+    const [property, value] = style;
+    if (seenStyles.has(property) || !allowedSvgStyles.has(property)) {
+      throw new Error("JSON 文件包含不支持的图形样式");
+    }
+    seenStyles.add(property);
+    if (property === "--line-width" && !/^[1-8]$/.test(value)) {
+      throw new Error("JSON 文件中的线条粗细无效");
+    }
+    if (property === "font-size") {
+      const size = Number(value.replace(/px$/, ""));
+      if (!value.endsWith("px") || !Number.isFinite(size) || size < 12 || size > 48) {
+        throw new Error("JSON 文件中的字号无效");
+      }
+    }
+    element.style.setProperty(property, value);
+  });
+
+  data.children.forEach((child) => {
+    element.append(restoreSvgNode(child, context, depth + 1));
+  });
+  return element;
+}
+
+function restoreCanvasDocument(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)
+    || data.format !== canvasFileFormat || data.version !== canvasFileVersion
+    || !Array.isArray(data.items)
+    || !Number.isInteger(data.lineWidth) || data.lineWidth < 1 || data.lineWidth > 8
+    || !Number.isInteger(data.addOffset) || data.addOffset < 0) {
+    throw new Error("文件格式或版本不受支持");
+  }
+
+  const fragment = document.createDocumentFragment();
+  const ids = new Set();
+  let maxId = 0;
+  const context = { nodeCount: 0 };
+  data.items.forEach((item) => {
+    const element = restoreSvgNode(item, context);
+    if (element.localName !== "g" || element.getAttribute("class") !== "geometry") {
+      throw new Error("JSON 文件包含无效的画布对象");
+    }
+
+    const id = Number(element.dataset.id);
+    const type = element.dataset.type;
+    if (!Number.isSafeInteger(id) || id < 1 || ids.has(id) || !allowedGeometryTypes.has(type)) {
+      throw new Error("JSON 文件包含无效或重复的画布对象");
+    }
+    ids.add(id);
+    maxId = Math.max(maxId, id);
+
+    for (const key of ["x", "y", "scale"]) {
+      if (!Number.isFinite(Number(element.dataset[key]))) {
+        throw new Error("JSON 文件包含无效的图形位置或缩放值");
+      }
+    }
+    const scale = Number(element.dataset.scale);
+    if (scale < 0.35 || scale > 3) {
+      throw new Error("JSON 文件中的图形缩放值超出范围");
+    }
+    if (element.dataset.vertices) {
+      let vertices;
+      try {
+        vertices = JSON.parse(element.dataset.vertices);
+      } catch {
+        throw new Error("JSON 文件中的顶点数据无效");
+      }
+      if (!Array.isArray(vertices) || vertices.length !== 3
+        || vertices.some((vertex) => !Array.isArray(vertex)
+          || vertex.length !== 2
+          || vertex.some((coordinate) => !Number.isFinite(coordinate)))) {
+        throw new Error("JSON 文件中的顶点数据无效");
+      }
+    }
+    if (isParabola(type) || isHyperbola(type)) {
+      const opening = Number(element.dataset.opening);
+      const length = Number(element.dataset.length);
+      const minOpening = isParabola(type) ? 30 : 20;
+      const maxOpening = isParabola(type) ? 160 : 80;
+      if (!Number.isFinite(opening) || opening < minOpening || opening > maxOpening
+        || !Number.isFinite(length) || length < 50 || length > 160) {
+        throw new Error("JSON 文件中的曲线参数无效");
+      }
+    }
+    fragment.append(element);
+  });
+
+  return {
+    fragment,
+    lineWidth: data.lineWidth,
+    addOffset: data.addOffset,
+    nextId: maxId + 1,
+  };
+}
+
+function saveCanvasToFile() {
+  try {
+    const data = {
+      format: canvasFileFormat,
+      version: canvasFileVersion,
+      lineWidth: currentLineWidth,
+      addOffset,
+      items: Array.from(layer.children, serializeSvgNode),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `math-sketch-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    selectionStatus.textContent = "画布已保存为 JSON 文件";
+  } catch (error) {
+    window.alert(`保存画布失败：${error.message}`);
+  }
+}
+
+async function openCanvasFile(file) {
+  const data = JSON.parse(await file.text());
+  const restored = restoreCanvasDocument(data);
+  if (layer.children.length > 0
+    && !window.confirm("打开 JSON 文件会替换当前画布，是否继续？")) {
+    return;
+  }
+
+  cancelAngleBisectorTool();
+  cancelAltitudeTool();
+  cancelFreeCurveTool();
+  cancelLineTool();
+  layer.replaceChildren(restored.fragment);
+  currentLineWidth = restored.lineWidth;
+  lineWidthInput.value = String(currentLineWidth);
+  lineWidthValue.value = String(currentLineWidth);
+  addOffset = restored.addOffset;
+  nextId = restored.nextId;
+  selectShape(null);
+  selectionStatus.textContent = "画布已从 JSON 文件恢复";
+}
+
 function updateSelectedFontSize() {
   textSizeValue.value = textSizeInput.value;
   if (!selected) return;
@@ -1049,12 +1324,79 @@ function cancelLineTool() {
   previewLayer.replaceChildren();
 }
 
+function freeCurvePath(points, origin = null) {
+  const coordinates = points.map((point) => ({
+    x: point.x - (origin?.x || 0),
+    y: point.y - (origin?.y || 0),
+  }));
+  const formatPoint = ({ x, y }) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  if (coordinates.length === 2) {
+    return `M${formatPoint(coordinates[0])}L${formatPoint(coordinates[1])}`;
+  }
+
+  let path = `M${formatPoint(coordinates[0])}`;
+  for (let index = 1; index < coordinates.length - 1; index += 1) {
+    const current = coordinates[index];
+    const next = coordinates[index + 1];
+    const midpoint = { x: (current.x + next.x) / 2, y: (current.y + next.y) / 2 };
+    path += `Q${formatPoint(current)} ${formatPoint(midpoint)}`;
+  }
+  return `${path}L${formatPoint(coordinates[coordinates.length - 1])}`;
+}
+
+function cancelFreeCurveTool() {
+  if (!freeCurveToolActive && !freeCurveDrawing) return;
+  freeCurveToolActive = false;
+  freeCurveDrawing?.preview.remove();
+  freeCurveDrawing = null;
+  if (freeCurveToolButton) {
+    freeCurveToolButton.classList.remove("tool-active");
+    freeCurveToolButton.setAttribute("aria-pressed", "false");
+    freeCurveToolButton = null;
+  }
+  canvas.classList.remove("free-curve-mode");
+  updateDraggableTriangleVertexHandles();
+  updateStatus();
+}
+
+function activateFreeCurveTool(button) {
+  if (freeCurveToolActive && freeCurveToolButton === button) {
+    cancelFreeCurveTool();
+    selectShape(null);
+    return;
+  }
+  cancelLineTool();
+  cancelFreeCurveTool();
+  freeCurveToolActive = true;
+  freeCurveToolButton = button;
+  freeCurveToolButton.classList.add("tool-active");
+  freeCurveToolButton.setAttribute("aria-pressed", "true");
+  canvas.classList.add("free-curve-mode");
+  selectShape(null);
+  updateStatus();
+}
+
+function finishFreeCurveDrawing(cancelled = false) {
+  if (!freeCurveDrawing) return;
+  const { points, preview } = freeCurveDrawing;
+  freeCurveDrawing = null;
+  preview.remove();
+  if (!cancelled && points.length > 1) {
+    const origin = points[0];
+    const markup = `<path class="shape-no-fill" d="${freeCurvePath(points, origin)}"/>`;
+    createGeometry("freeCurve", "任意曲线", markup, origin.x, origin.y);
+    cancelFreeCurveTool();
+  }
+  updateStatus();
+}
+
 function activateLineTool(type, button) {
   if (lineToolActive && activeToolButton === button) {
     cancelLineTool();
     selectShape(null);
     return;
   }
+  cancelFreeCurveTool();
   cancelLineTool();
   lineToolActive = true;
   lineToolType = type;
@@ -1091,6 +1433,7 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
   if (axesButton) {
     cancelAngleBisectorTool();
     cancelAltitudeTool();
+    cancelFreeCurveTool();
     cancelLineTool();
     addShape(axesButton.dataset.addWithAxes, true);
     return;
@@ -1100,16 +1443,35 @@ document.getElementById("shape-grid").addEventListener("click", (event) => {
   if (!button) return;
   cancelAngleBisectorTool();
   cancelAltitudeTool();
+  if (button.dataset.shape === "freeCurve") {
+    activateFreeCurveTool(button);
+    return;
+  }
   if (button.dataset.shape === "segment" || button.dataset.shape === "dashSegment") {
     activateLineTool(button.dataset.shape, button);
     return;
   }
+  cancelFreeCurveTool();
   cancelLineTool();
   addShape(button.dataset.shape);
 });
 
 canvas.addEventListener("pointerdown", (event) => {
   const point = pointInCanvas(event);
+  if (freeCurveToolActive) {
+    if (event.button !== 0) return;
+    if (freeCurveDrawing) {
+      event.preventDefault();
+      return;
+    }
+    const preview = document.createElementNS(svgNamespace, "path");
+    preview.setAttribute("class", "free-curve-preview");
+    freeCurveDrawing = { points: [point], preview, pointerId: event.pointerId };
+    previewLayer.replaceChildren(preview);
+    canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return;
+  }
   if (altitudeTarget) {
     const target = altitudeTarget;
     const vertices = polygonCanvasPoints(target);
@@ -1231,6 +1593,14 @@ canvas.addEventListener("pointerdown", (event) => {
 
 canvas.addEventListener("pointermove", (event) => {
   const point = pointInCanvas(event);
+  if (freeCurveDrawing?.pointerId === event.pointerId) {
+    const previous = freeCurveDrawing.points[freeCurveDrawing.points.length - 1];
+    if (Math.hypot(point.x - previous.x, point.y - previous.y) >= 1.5) {
+      freeCurveDrawing.points.push(point);
+      freeCurveDrawing.preview.setAttribute("d", freeCurvePath(freeCurveDrawing.points));
+    }
+    return;
+  }
   if (altitudeTarget) {
     updateAltitudePreview(point);
     return;
@@ -1278,11 +1648,17 @@ canvas.addEventListener("pointermove", (event) => {
 function stopDragging() {
   dragging = null;
 }
-canvas.addEventListener("pointerup", stopDragging);
-canvas.addEventListener("pointercancel", stopDragging);
+canvas.addEventListener("pointerup", (event) => {
+  if (freeCurveDrawing?.pointerId === event.pointerId) finishFreeCurveDrawing();
+  stopDragging();
+});
+canvas.addEventListener("pointercancel", (event) => {
+  if (freeCurveDrawing?.pointerId === event.pointerId) finishFreeCurveDrawing(true);
+  stopDragging();
+});
 
 canvas.addEventListener("wheel", (event) => {
-  if (lineToolActive || angleBisectorTarget || altitudeTarget) return;
+  if (lineToolActive || freeCurveToolActive || angleBisectorTarget || altitudeTarget) return;
   const target = event.target.closest(".geometry");
   if (!target) return;
   event.preventDefault();
@@ -1349,29 +1725,41 @@ midpointButton.addEventListener("click", () => {
 });
 angleBisectorButton.addEventListener("click", toggleAngleBisectorTool);
 altitudeButton.addEventListener("click", toggleAltitudeTool);
+document.getElementById("save-canvas").addEventListener("click", saveCanvasToFile);
+document.getElementById("open-canvas").addEventListener("click", () => canvasFileInput.click());
+canvasFileInput.addEventListener("change", async () => {
+  const [file] = canvasFileInput.files;
+  if (!file) return;
+  try {
+    await openCanvasFile(file);
+  } catch (error) {
+    window.alert(`打开画布失败：${error.message}`);
+  } finally {
+    canvasFileInput.value = "";
+  }
+});
 document.getElementById("clear-canvas").addEventListener("click", () => {
   cancelAngleBisectorTool();
   cancelAltitudeTool();
+  cancelFreeCurveTool();
   cancelLineTool();
   layer.replaceChildren();
   selectShape(null);
 });
 document.getElementById("add-text").addEventListener("click", addText);
-textInput.addEventListener("input", () => {
-  if (selected?.dataset.type === "text" || selected?.dataset.type === "vertexLabel") {
-    selected.querySelector("text").textContent = textInput.value;
-  }
-});
+textInput.addEventListener("input", normalizeTextInput);
 textSizeInput.addEventListener("input", updateSelectedFontSize);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     cancelAngleBisectorTool();
     cancelAltitudeTool();
+    cancelFreeCurveTool();
     cancelLineTool();
     selectShape(null);
   }
   const editingText = event.target === textInput;
-  if ((event.key === "Delete" || event.key === "Backspace") && selected && !lineToolActive && !editingText) {
+  if ((event.key === "Delete" || event.key === "Backspace") && selected
+    && !lineToolActive && !freeCurveToolActive && !editingText) {
     cancelAngleBisectorTool();
     cancelAltitudeTool();
     selected.remove();
