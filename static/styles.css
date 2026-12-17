@@ -198,3 +198,27 @@ kbd { padding: 2px 5px; border: 1px solid #e5eaf0; border-radius: 3px; backgroun
   .canvas-footer span:nth-child(3) { display: none; }
   .topbar-note { font-size: 10px; }
 }
+
+@media print {
+  @page { size: landscape; margin: 8mm; }
+  body.printing-canvas { min-width: 0; min-height: 0; background: #fff; }
+  body.printing-canvas > :not(main) { display: none !important; }
+  body.printing-canvas main { max-width: none; padding: 0; }
+  body.printing-canvas main > :not(.workspace) { display: none !important; }
+  body.printing-canvas .workspace { display: block; border: 0; box-shadow: none; }
+  body.printing-canvas .shapes-panel,
+  body.printing-canvas .drawing-toolbar,
+  body.printing-canvas .curve-controls,
+  body.printing-canvas .text-controls,
+  body.printing-canvas .canvas-footer,
+  body.printing-canvas .empty-state,
+  body.printing-canvas #preview-layer { display: none !important; }
+  body.printing-canvas .drawing-panel { display: block; min-height: 0; }
+  body.printing-canvas .canvas-wrap { height: auto; min-height: 0; background: #fff; }
+  body.printing-canvas #drawing-canvas {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: calc(100vh - 16mm);
+  }
+}

@@ -96,6 +96,8 @@
               <button class="altitude-button" id="altitude-toggle" type="button" aria-pressed="false" disabled>垂线模式</button>
               <button class="clear-button canvas-file-button" id="save-canvas" type="button">保存 JSON</button>
               <button class="clear-button canvas-file-button" id="open-canvas" type="button">打开 JSON</button>
+              <button class="clear-button canvas-file-button" id="export-png" type="button">导出 PNG</button>
+              <button class="clear-button canvas-file-button" id="export-pdf" type="button">导出 PDF</button>
               <button class="clear-button" id="clear-canvas">清空画布</button>
             </div>
           </div>
@@ -105,8 +107,8 @@
             <input id="curve-opening" type="range" min="20" max="160" step="1" value="100">
             <output id="curve-opening-value" for="curve-opening">100</output>
             <label id="curve-length-label" for="curve-length">曲线延伸长度</label>
-            <input id="curve-length" type="range" min="50" max="160" step="1" value="100">
-            <output id="curve-length-value" for="curve-length">100</output>
+            <input id="curve-length" type="range" min="50" max="320" step="1" value="200">
+            <output id="curve-length-value" for="curve-length">200</output>
           </div>
           <div class="text-controls" aria-label="文字编辑">
             <label for="text-content">文字</label>

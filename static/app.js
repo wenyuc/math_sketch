@@ -147,7 +147,7 @@ const shapes = {
   },
   coordinates: {
     name: "直角坐标系",
-    markup: '<g class="axis-draggable geometry-part" data-axis="x"><path class="axis-hit" d="M-120 0H125"/><path class="axis shape-no-fill" d="M-120 0H125m-10-8 10 8-10 8"/><path class="mark shape-no-fill" d="M-100-5v10m20-5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5"/><text x="128" y="5">x</text></g><g class="axis-draggable geometry-part" data-axis="y"><path class="axis-hit" d="M0 95V-100"/><path class="axis shape-no-fill" d="M0 95V-100m-8 10 8-10 8 10"/><path class="mark shape-no-fill" d="M-5 80h10m-5-20h5m-5-20h5m-5-20h5m-5-20h5m-5-20h5m-5-20h5"/><text x="5" y="-105">y</text></g><circle class="solid-dot axis-origin" cx="0" cy="0" r="4"/>',
+    markup: '<g class="axis-draggable geometry-part" data-axis="x"><path class="axis-hit" d="M-120 0H125"/><path class="axis shape-no-fill" d="M-120 0H125m-10-8 10 8-10 8"/><path class="mark shape-no-fill" d="M-100-5v10m20-5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5m20 5v-5"/><text x="128" y="5">x</text></g><g class="axis-draggable geometry-part" data-axis="y"><path class="axis-hit" d="M0 95V-100"/><path class="axis shape-no-fill" d="M0 95V-100m-8 10 8-10 8 10"/><path class="mark shape-no-fill" d="M-5 80h10m-5-20h5m-5-20h5m-5-20h5m-5-20h5m-5-20h5m-5-20h5"/><text x="5" y="-105">y</text></g><g class="axis-origin"><circle class="solid-dot" cx="0" cy="0" r="4"/><text class="axis-label" x="8" y="16">O</text></g>',
   },
 };
 
@@ -172,6 +172,8 @@ const draggableTriangleVertexOrder = {
 };
 
 const coordinateAxesMarkup = '<g class="geometry-part axis-draggable" data-axis="x" data-offset="0"><path class="axis-hit" d="M-145 0H145"/><path class="axis shape-no-fill" d="M-145 0H145m-8-6 8 6-8 6"/><path class="mark shape-no-fill" d="M-120-5v10m40-10v10m40-10v10m80-10v10m40-10v10"/><text class="axis-label" x="150" y="4">x</text></g><g class="geometry-part axis-draggable" data-axis="y" data-offset="0"><path class="axis-hit" d="M0 125V-125"/><path class="axis shape-no-fill" d="M0 125V-125m-6 8 6-8 6 8"/><path class="mark shape-no-fill" d="M-5-85h10m-10 40h10m-10 80h10m-10 40h10m-10 40h10"/><text class="axis-label" x="5" y="-130">y</text></g>';
+const extendedCurveAxesMarkup = '<g class="geometry-part axis-draggable" data-axis="x" data-offset="0"><path class="axis-hit" d="M-362.5 0H362.5"/><path class="axis shape-no-fill" d="M-362.5 0H362.5m-8-6 8 6-8 6"/><path class="mark shape-no-fill" d="M-300-5v10m100-10v10m100-10v10m200-10v10m100-10v10"/><text class="axis-label" x="367.5" y="4">x</text></g><g class="geometry-part axis-draggable" data-axis="y" data-offset="0"><path class="axis-hit" d="M0 312.5V-312.5"/><path class="axis shape-no-fill" d="M0 312.5V-312.5m-6 8 6-8 6 8"/><path class="mark shape-no-fill" d="M-5-212.5h10m-10 100h10m-10 200h10m-10 100h10m-10 100h10"/><text class="axis-label" x="5" y="-317.5">y</text></g>';
+const coordinateOriginMarkup = '<g class="axis-origin"><circle class="solid-dot" cx="0" cy="0" r="4"/><text class="axis-label" x="8" y="16">O</text></g>';
 
 let selected = null;
 let selectedPart = null;
@@ -877,17 +879,17 @@ function toggleVertexLabels() {
   updateStatus();
 }
 
-function geometryMarkup(markup, withAxes) {
+function geometryMarkup(markup, withAxes, withExtendedAxes = false) {
   return withAxes
-    ? `<g class="geometry-part graph-part" data-part="graph" data-x="0" data-y="0">${markup}</g>${coordinateAxesMarkup}`
+    ? `<g class="geometry-part graph-part" data-part="graph" data-x="0" data-y="0">${markup}</g>${withExtendedAxes ? extendedCurveAxesMarkup : coordinateAxesMarkup}${coordinateOriginMarkup}`
     : markup;
 }
 
 function createGeometryElement(type, name, markup, x, y, withAxes = false) {
-  const opening = isHyperbola(type) ? 45 : 100;
-  const length = 100;
+  const opening = isHyperbola(type) ? 64 : 100;
+  const length = 200;
   if (isParabola(type) || isHyperbola(type)) markup = curveMarkup(type, opening, length);
-  markup = geometryMarkup(markup, withAxes);
+  markup = geometryMarkup(markup, withAxes, isParabola(type) || isHyperbola(type));
   const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
   group.setAttribute("class", "geometry");
   group.dataset.id = String(nextId++);
@@ -1133,7 +1135,7 @@ function restoreCanvasDocument(data) {
       const minOpening = isParabola(type) ? 30 : 20;
       const maxOpening = isParabola(type) ? 160 : 80;
       if (!Number.isFinite(opening) || opening < minOpening || opening > maxOpening
-        || !Number.isFinite(length) || length < 50 || length > 160) {
+        || !Number.isFinite(length) || length < 50 || length > 320) {
         throw new Error("JSON 文件中的曲线参数无效");
       }
     }
@@ -1170,6 +1172,99 @@ function saveCanvasToFile() {
   } catch (error) {
     window.alert(`保存画布失败：${error.message}`);
   }
+}
+
+function createExportSvg() {
+  const exportedCanvas = canvas.cloneNode(true);
+  exportedCanvas.removeAttribute("id");
+  exportedCanvas.setAttribute("xmlns", svgNamespace);
+  exportedCanvas.setAttribute("width", "2400");
+  exportedCanvas.setAttribute("height", "1360");
+  exportedCanvas.querySelector("#preview-layer")?.remove();
+  exportedCanvas.querySelectorAll(".is-selected, .has-part-selection, .is-part-selected").forEach((element) => {
+    element.classList.remove("is-selected", "has-part-selection", "is-part-selected");
+  });
+
+  const style = document.createElementNS(svgNamespace, "style");
+  style.textContent = `
+    .geometry > * { stroke: #34445a; stroke-width: var(--line-width, 3); stroke-linecap: round; stroke-linejoin: round; }
+    .geometry .shape-fill { fill: rgba(99, 142, 223, .09); }
+    .geometry .shape-no-fill { fill: none; }
+    .geometry .dashed-line { stroke-dasharray: 9 7; }
+    .geometry text { stroke: none; fill: #62758d; font: 16px "DM Sans", "Noto Sans SC", sans-serif; }
+    .geometry[data-type="text"] text, .geometry[data-type="vertexLabel"] text { font: inherit; }
+    .geometry .solid-dot { fill: #34445a; }
+    .geometry .axis { stroke: #536782; }
+    .geometry .axis-label { font-size: 12px; }
+    .geometry .mark { stroke: #536782; }
+    .geometry .midpoint-marker { fill: none; stroke: #34445a; }
+    .geometry .vertex-label { font-weight: 600; }
+  `;
+  exportedCanvas.insertBefore(style, exportedCanvas.firstChild);
+  return exportedCanvas;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function exportCanvasAsPng() {
+  try {
+    const svgBlob = new Blob([createExportSvg().outerHTML], { type: "image/svg+xml;charset=utf-8" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    try {
+      const image = new Image();
+      image.src = svgUrl;
+      await image.decode();
+
+      const exportCanvas = document.createElement("canvas");
+      exportCanvas.width = 2400;
+      exportCanvas.height = 1360;
+      const context = exportCanvas.getContext("2d");
+      if (!context) throw new Error("无法创建图像绘制上下文");
+      context.drawImage(image, 0, 0, exportCanvas.width, exportCanvas.height);
+      const pngBlob = await new Promise((resolve, reject) => {
+        exportCanvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("无法生成 PNG 图像"));
+        }, "image/png");
+      });
+      downloadBlob(pngBlob, `math-sketch-${new Date().toISOString().slice(0, 10)}.png`);
+      selectionStatus.textContent = "画布已导出为 PNG 文件";
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+    }
+  } catch (error) {
+    window.alert(`导出 PNG 失败：${error.message}`);
+  }
+}
+
+function exportCanvasAsPdf() {
+  const selectedElements = Array.from(
+    layer.querySelectorAll(".is-selected, .has-part-selection, .is-part-selected"),
+    (element) => ({
+      element,
+      classes: ["is-selected", "has-part-selection", "is-part-selected"]
+        .filter((className) => element.classList.contains(className)),
+    }),
+  );
+  selectedElements.forEach(({ element }) => {
+    element.classList.remove("is-selected", "has-part-selection", "is-part-selected");
+  });
+  document.body.classList.add("printing-canvas");
+
+  window.addEventListener("afterprint", () => {
+    document.body.classList.remove("printing-canvas");
+    selectedElements.forEach(({ element, classes }) => element.classList.add(...classes));
+  }, { once: true });
+  window.print();
 }
 
 async function openCanvasFile(file) {
@@ -1256,11 +1351,15 @@ function setAxisPosition(element, axis, value, axisElement = element.querySelect
   } else {
     axisElement.setAttribute("transform", `translate(${offset} 0)`);
   }
-  if (element.dataset.type === "coordinates") {
-    const x = Number(element.dataset.axisX || 0);
-    const y = Number(element.dataset.axisY || 0);
-    element.querySelector(".axis-origin").setAttribute("transform", `translate(${x} ${y})`);
-  }
+  const origin = element.querySelector(".axis-origin");
+  if (!origin) return;
+  const x = element.dataset.type === "coordinates"
+    ? Number(element.dataset.axisX || 0)
+    : Number(element.querySelector('[data-axis="y"]')?.dataset.offset || 0);
+  const y = element.dataset.type === "coordinates"
+    ? Number(element.dataset.axisY || 0)
+    : Number(element.querySelector('[data-axis="x"]')?.dataset.offset || 0);
+  origin.setAttribute("transform", `translate(${x} ${y})`);
 }
 
 function setPartPosition(part, x, y) {
@@ -1727,6 +1826,8 @@ angleBisectorButton.addEventListener("click", toggleAngleBisectorTool);
 altitudeButton.addEventListener("click", toggleAltitudeTool);
 document.getElementById("save-canvas").addEventListener("click", saveCanvasToFile);
 document.getElementById("open-canvas").addEventListener("click", () => canvasFileInput.click());
+document.getElementById("export-png").addEventListener("click", exportCanvasAsPng);
+document.getElementById("export-pdf").addEventListener("click", exportCanvasAsPdf);
 canvasFileInput.addEventListener("change", async () => {
   const [file] = canvasFileInput.files;
   if (!file) return;
